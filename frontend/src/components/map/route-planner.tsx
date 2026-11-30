@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { BarrierNearby } from "@/lib/api";
 import { getWalkingRoute, parsePoint, type Point, type WalkingRoute } from "@/lib/walking-route";
 import { BarriersMapDynamic } from "./barriers-map-dynamic";
+import { PlaceField } from "./place-field";
 
 const labels = { start: "Start", end: "Cel" } as const;
 type Endpoint = keyof typeof labels;
@@ -21,16 +22,18 @@ export function RoutePlanner({ position, barriers, onSelect }: {
   barriers: BarrierNearby[];
   onSelect: (id: string) => void;
 }) {
-  const [values, setValues] = useState({ start: "", end: "" });
+  const [values, setValues] = useState<Record<Endpoint, { label: string; point: Point | null }>>({
+    start: { label: "", point: null }, end: { label: "", point: null },
+  });
   const [picking, setPicking] = useState<Endpoint | null>(null);
   const [route, setRoute] = useState<WalkingRoute | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const start = parsePoint(values.start);
-  const end = parsePoint(values.end);
+  const start = values.start.point;
+  const end = values.end.point;
 
-  function change(endpoint: Endpoint, value: string) {
-    setValues((previous) => ({ ...previous, [endpoint]: value }));
+  function change(endpoint: Endpoint, label: string, point = parsePoint(label)) {
+    setValues((previous) => ({ ...previous, [endpoint]: { label, point } }));
     setRoute(null);
     setError("");
   }
@@ -39,7 +42,7 @@ export function RoutePlanner({ position, barriers, onSelect }: {
     event.preventDefault();
     if (busy) return;
     if (!start || !end) {
-      setError("Wskaż oba punkty na mapie lub wpisz współrzędne w formacie 52.22970, 21.01220.");
+      setError("Wybierz oba miejsca z wyników, wskaż je na mapie lub wpisz współrzędne.");
       return;
     }
     if (start.lat === end.lat && start.lng === end.lng) {
@@ -70,12 +73,12 @@ export function RoutePlanner({ position, barriers, onSelect }: {
           <legend className="sr-only">Punkty trasy</legend>
           {(Object.keys(labels) as Endpoint[]).map((endpoint) => (
             <div className="flex flex-col gap-2" key={endpoint}>
-              <label className="flex flex-col gap-1 text-sm font-medium">
-                {labels[endpoint]}
-                <input className="rounded-md border border-border bg-background px-3 py-2 font-normal"
-                  value={values[endpoint]} onChange={(event) => change(endpoint, event.target.value)}
-                  placeholder="52.22970, 21.01220" />
-              </label>
+              <PlaceField label={labels[endpoint]} value={values[endpoint].label}
+                onChange={(value) => change(endpoint, value)}
+                onSelect={(place) => {
+                  change(endpoint, place.label, place);
+                  setPicking(null);
+                }} />
               <Button type="button" variant="outline" size="sm" aria-pressed={picking === endpoint}
                 onClick={() => setPicking(picking === endpoint ? null : endpoint)}>
                 {picking === endpoint ? "Anuluj wybór" : `Wskaż ${endpoint === "start" ? "start" : "cel"} na mapie`}
@@ -92,7 +95,7 @@ export function RoutePlanner({ position, barriers, onSelect }: {
         {picking && <p className="text-sm text-muted-foreground" role="status">
           Kliknij mapę, aby wskazać {picking === "start" ? "start" : "cel"}.
         </p>}
-        <p className="text-xs text-muted-foreground">Trasa piesza może prowadzić przez zgłoszone bariery.</p>
+        <p className="text-xs text-muted-foreground">Trasa piesza może prowadzić przez zgłoszone bariery. Wyszukiwanie korzysta z danych OpenStreetMap.</p>
         <Button type="submit" disabled={busy}>{busy ? "Wyznaczam…" : "Wyznacz trasę"}</Button>
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
         {route && <p className="text-sm font-semibold" role="status">

@@ -20,3 +20,20 @@ services:
     ports:
       - "127.0.0.1:5000:5000"
     restart: unless-stopped
+
+  place-search:
+    image: mediagis/nominatim:5.3
+    profiles: [search]
+    shm_size: 1gb
+    environment:
+      PBF_PATH: /data/region.osm.pbf
+      IMPORT_STYLE: full
+    volumes:
+      - ./.routing-data:/data:ro
+      - nominatim-data:/var/lib/postgresql/16/main
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  nominatim-data:

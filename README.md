@@ -126,6 +126,18 @@ We wspólnej sieci Dockera nazwij usługę `walking-router` i ustaw
 Profil pieszy wyznacza przebieg po sieci OpenStreetMap. Omijanie zgłoszonych
 barier i dopasowanie do profilu dostępności wymagają dodatkowej logiki.
 
+### Wyszukiwanie adresów i miejsc
+
+Po pobraniu tego samego wyciągu OSM uruchom import do Nominatim.
+```powershell
+docker compose -f compose.routing.yml --profile search up -d place-search
+docker compose -f compose.routing.yml logs -f place-search
+```
+Pierwszy import może potrwać. Po nim wyszukiwanie działa dla wczytanego
+obszaru. Wolumen `nominatim-data` zachowuje zaimportowaną bazę.
+Frontend na hoście korzysta z `127.0.0.1:8080`. Jeśli działa w kontenerze,
+podłącz go do tej samej sieci i ustaw `PLACE_SEARCH_IN_DOCKER=true`.
+
 ## Stan projektu
 
 **Działa**
