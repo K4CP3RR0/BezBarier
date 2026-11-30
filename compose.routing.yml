@@ -1,0 +1,22 @@
+services:
+  routing-prepare:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    profiles: [prepare]
+    volumes:
+      - ./.routing-data:/data
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        osrm-extract -p /opt/foot.lua /data/region.osm.pbf
+        osrm-partition /data/region.osrm
+        osrm-customize /data/region.osrm
+        osrm-routed --trial --algorithm mld /data/region.osrm
+
+  walking-router:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    command: [osrm-routed, --algorithm, mld, /data/region.osrm]
+    volumes:
+      - ./.routing-data:/data:ro
+    ports:
+      - "127.0.0.1:5000:5000"
+    restart: unless-stopped

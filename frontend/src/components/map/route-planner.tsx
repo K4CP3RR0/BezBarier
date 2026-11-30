@@ -9,7 +9,7 @@ import { BarriersMapDynamic } from "./barriers-map-dynamic";
 
 const labels = { start: "Start", end: "Cel" } as const;
 type Endpoint = keyof typeof labels;
-const fallback = { lat: 52.2297, lng: 21.0122 };
+const fallback = { lat: 53.1235, lng: 18.0084 };
 const kilometers = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
 
 function formatPoint({ lat, lng }: Point) {
