@@ -103,6 +103,41 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 
 > Landing woła `GET /health/db` przez `lib/api.ts`. Na produkcji: bake `NEXT_PUBLIC_API_URL` + CORS w Nest pod domenę frontu.
 
+### Trasowanie piesze
+
+Mapa korzysta z własnej instancji OSRM. Miastem pilotażowym i domyślnym
+środkiem mapy jest Bydgoszcz. Wyciąg OpenStreetMap obejmuje całe
+województwo kujawsko-pomorskie, także okolice miasta. W katalogu repozytorium
+uruchom poniższe polecenia z włączonym Dockerem i pluginem Compose.
+
+```powershell
+New-Item -ItemType Directory -Force .routing-data
+curl.exe --fail --location https://download.geofabrik.de/europe/poland/kujawsko-pomorskie/kujawsko-pomorskie-latest.osm.pbf -o .routing-data/region.osm.pbf
+docker compose -f compose.routing.yml run --rm routing-prepare
+docker compose -f compose.routing.yml up -d walking-router
+curl.exe --fail "http://127.0.0.1:5000/route/v1/foot/18.0000,53.1217;18.0084,53.1235?overview=false"
+```
+
+Frontend uruchomiony na hoście łączy się z OSRM pod `127.0.0.1:5000`.
+Jeśli zmieniasz region lub odświeżasz wyciąg OSM, zatrzymaj `walking-router`
+przed ponownym przygotowaniem grafu i uruchom go po poprawnej walidacji.
+We wspólnej sieci Dockera nazwij usługę `walking-router` i ustaw
+`WALKING_ROUTER_IN_DOCKER=true` w środowisku kontenera frontendu.
+Profil pieszy wyznacza przebieg po sieci OpenStreetMap. Omijanie zgłoszonych
+barier i dopasowanie do profilu dostępności wymagają dodatkowej logiki.
+
+### Wyszukiwanie adresów i miejsc
+
+Po pobraniu tego samego wyciągu OSM uruchom import do Nominatim.
+```powershell
+docker compose -f compose.routing.yml --profile search up -d place-search
+docker compose -f compose.routing.yml logs -f place-search
+```
+Pierwszy import może potrwać. Po nim wyszukiwanie działa dla wczytanego
+obszaru. Wolumen `nominatim-data` zachowuje zaimportowaną bazę.
+Frontend na hoście korzysta z `127.0.0.1:8080`. Jeśli działa w kontenerze,
+podłącz go do tej samej sieci i ustaw `PLACE_SEARCH_IN_DOCKER=true`.
+
 ## Stan projektu
 
 **Działa**

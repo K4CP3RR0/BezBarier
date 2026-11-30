@@ -1,10 +1,11 @@
 "use client";
 
 
-import { BarriersMapDynamic } from "@/components/map/barriers-map-dynamic";
+import { RoutePlanner } from "@/components/map/route-planner";
 import { StatusLine } from "@/components/ui/status-line";
 import { RequireAuth } from "@/require-auth";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
@@ -35,6 +36,7 @@ export default function MapaPage() {
 }
 
 function MapaContent() {
+  const router = useRouter();
   const { data: session } = authClient.useSession();
   const [barriers, setBarriers] = useState<BarrierNearby[]>([]);
   const [categories, setCategories] = useState<BarrierCategory[]>([]);
@@ -72,13 +74,18 @@ function MapaContent() {
         /* categories optional on first paint */
       });
 
-    if (!navigator.geolocation) {
-      setError("Brak geolokalizacji w przeglądarce");
-      setLoading(false);
-      return;
-    }
+    const location = new Promise<GeolocationPosition>((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Brak geolokalizacji w przeglądarce"));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+    });
 
-    navigator.geolocation.getCurrentPosition(
+    void location.then(
       async (pos) => {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
@@ -95,11 +102,10 @@ function MapaContent() {
           setLoading(false);
         }
       },
-      () => {
-        setError("Nie udało się pobrać lokalizacji");
+      (cause) => {
+        setError(cause instanceof Error ? cause.message : "Nie udało się pobrać lokalizacji");
         setLoading(false);
       },
-      { enableHighAccuracy: true, timeout: 10000 },
     );
   }, []);
 
@@ -233,7 +239,7 @@ function MapaContent() {
                 variant="outline"
                 onClick={async () => {
                   await authClient.signOut();
-                  window.location.href = "/logowanie";
+                  router.replace("/logowanie");
                 }}
               >
                 Wyloguj
@@ -247,7 +253,7 @@ function MapaContent() {
         Bariery w okolicy
       </h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Lista z API (MVP). Zgłoszenia i weryfikacje wymagają sesji.
+        Wyznacz trasę pieszą i zobacz bariery w swojej okolicy.
       </p>
 
       {coords ? (
@@ -263,18 +269,11 @@ function MapaContent() {
             !coords && error
               ? error
               : !loading && !coords
-                ? "Brak lokalizacji — mapa niedostępna"
+                ? "Brak lokalizacji. Możesz wskazać start na mapie."
                 : null
           }
         />
-        {coords ? (
-          <BarriersMapDynamic
-            lat={coords.lat}
-            lng={coords.lng}
-            barriers={barriers}
-            onSelect={setSelectedId}
-          />
-        ) : null}
+        <RoutePlanner position={coords} barriers={barriers} onSelect={setSelectedId} />
       </div>
 
       <section className="mt-8 border-t border-border/80 pt-6">

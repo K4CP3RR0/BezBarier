@@ -1,0 +1,39 @@
+services:
+  routing-prepare:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    profiles: [prepare]
+    volumes:
+      - ./.routing-data:/data
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        osrm-extract -p /opt/foot.lua /data/region.osm.pbf
+        osrm-partition /data/region.osrm
+        osrm-customize /data/region.osrm
+        osrm-routed --trial --algorithm mld /data/region.osrm
+
+  walking-router:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    command: [osrm-routed, --algorithm, mld, /data/region.osrm]
+    volumes:
+      - ./.routing-data:/data:ro
+    ports:
+      - "127.0.0.1:5000:5000"
+    restart: unless-stopped
+
+  place-search:
+    image: mediagis/nominatim:5.3
+    profiles: [search]
+    shm_size: 1gb
+    environment:
+      PBF_PATH: /data/region.osm.pbf
+      IMPORT_STYLE: full
+    volumes:
+      - ./.routing-data:/data:ro
+      - nominatim-data:/var/lib/postgresql/16/main
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  nominatim-data:
