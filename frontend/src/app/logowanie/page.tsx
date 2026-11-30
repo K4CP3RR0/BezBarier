@@ -5,11 +5,14 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
+import { getMyRoles } from "@/lib/api";
+import { getReturnPath } from "@/lib/return-path";
 
 function LogowanieContent() {
   const router = useRouter();
   const search = useSearchParams();
-  const next = search.get("next") || "/mapa";
+  const next = getReturnPath(search.get("next"));
+  const onboarding = `/onboarding?next=${encodeURIComponent(next)}`;
 
   const [mode, setMode] = useState<"login" | "register" | "reset">("login");
   const [name, setName] = useState("");
@@ -48,12 +51,14 @@ function LogowanieContent() {
         setInfo(
           "Konto utworzone. Link weryfikacji maila jest w logach backendu.",
         );
+        router.push(onboarding);
       } else {
         const res = await authClient.signIn.email({ email, password });
         if (res.error)
           throw new Error(res.error.message ?? "Logowanie nieudane");
+        const roles = await getMyRoles().catch(() => []);
+        router.push(roles.some((role) => role.isPrimary) ? next : onboarding);
       }
-      router.push(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Błąd auth");
     } finally {
