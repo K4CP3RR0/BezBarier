@@ -103,6 +103,26 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 
 > Landing woła `GET /health/db` przez `lib/api.ts`. Na produkcji: bake `NEXT_PUBLIC_API_URL` + CORS w Nest pod domenę frontu.
 
+### Trasowanie piesze
+
+Mapa korzysta z własnej instancji OSRM. W katalogu z wyciągiem OpenStreetMap
+`region.osm.pbf` przygotuj graf profilem pieszym, a potem uruchom usługę.
+
+```powershell
+$image = "ghcr.io/project-osrm/osrm-backend:v6.0.0"
+$data = "${PWD}:/data"
+docker run --rm -v $data $image osrm-extract -p /opt/foot.lua /data/region.osm.pbf
+docker run --rm -v $data $image osrm-partition /data/region.osrm
+docker run --rm -v $data $image osrm-customize /data/region.osrm
+docker run --rm -p 127.0.0.1:5000:5000 -v $data $image osrm-routed --algorithm mld /data/region.osrm
+```
+
+Frontend uruchomiony na hoście łączy się z OSRM pod `127.0.0.1:5000`.
+We wspólnej sieci Dockera nazwij usługę `walking-router` i ustaw
+`WALKING_ROUTER_IN_DOCKER=true` w środowisku kontenera frontendu.
+Profil pieszy wyznacza przebieg po sieci OpenStreetMap. Omijanie zgłoszonych
+barier i dopasowanie do profilu dostępności wymagają dodatkowej logiki.
+
 ## Stan projektu
 
 **Działa**

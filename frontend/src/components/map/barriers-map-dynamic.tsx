@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type { BarrierNearby } from "@/lib/api";
+import type { BarriersMapProps } from "./barriers-map";
 
 const BarriersMap = dynamic(
   () => import("./barriers-map").then((m) => m.BarriersMap),
@@ -15,13 +15,6 @@ const BarriersMap = dynamic(
   },
 );
 
-type Props = {
-  lat: number;
-  lng: number;
-  barriers: BarrierNearby[];
-  onSelect?: (id: string) => void;
-};
-
-export function BarriersMapDynamic(props: Props) {
+export function BarriersMapDynamic(props: BarriersMapProps) {
   return <BarriersMap {...props} />;
 }
