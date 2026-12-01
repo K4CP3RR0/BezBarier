@@ -21,10 +21,10 @@ export function StatusLine({ loading, error, empty, info }: Props) {
     );
   }
   if (empty) {
-    return <p className="text-sm text-muted-foreground">{empty}</p>;
+    return <p className="text-sm text-muted-foreground" role="status">{empty}</p>;
   }
   if (info) {
-    return <p className="text-sm text-muted-foreground">{info}</p>;
+    return <p className="text-sm text-muted-foreground" role="status">{info}</p>;
   }
   return null;
 }
