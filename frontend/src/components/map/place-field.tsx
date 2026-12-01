@@ -15,7 +15,7 @@ export function PlaceField({ label, value, onChange, onSelect }: {
   const input = useRef<HTMLInputElement>(null);
   const activeSearch = useRef<AbortController | null>(null);
   const [searching, setSearching] = useState(false);
-  const [response, setResponse] = useState<{ query: string; places: Place[]; message: string } | null>(null);
+  const [response, setResponse] = useState<{ query: string; places: Place[]; message: string; error?: boolean } | null>(null);
   const query = value.trim();
   const current = response?.query === query ? response : null;
   const canSearch = query.length >= 3 && query.length <= 120 && !parsePoint(query);
@@ -43,7 +43,7 @@ export function PlaceField({ label, value, onChange, onSelect }: {
       });
     } catch {
       if (!controller.signal.aborted) {
-        setResponse({ query, places: [], message: "Nie udało się wyszukać miejsca. Spróbuj ponownie." });
+        setResponse({ query, places: [], message: "Wyszukiwanie jest niedostępne. Ponów próbę lub wpisz współrzędne.", error: true });
       }
     } finally {
       if (activeSearch.current === controller) setSearching(false);
@@ -71,7 +71,7 @@ export function PlaceField({ label, value, onChange, onSelect }: {
       <Button type="button" variant="outline" size="sm" disabled={!canSearch || searching} onClick={() => void search()}>
         {searching ? "Szukam…" : `Szukaj miejsca (${label.toLowerCase()})`}
       </Button>
-      <p className={current || searching ? "text-xs text-muted-foreground" : "sr-only"} role="status">
+      <p className={current || searching ? "text-xs text-muted-foreground" : "sr-only"} role={current?.error ? "alert" : "status"}>
         {searching ? "Wyszukiwanie…" : current?.message}
       </p>
       {current && current.places.length > 0 && (

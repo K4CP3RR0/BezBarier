@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { ProfileRoles } from "@/components/ui/profile-roles";
 import { Button } from "@/components/ui/button";
 import { getMyRoles, getRoles, setPrimaryRole, type AppRole } from "@/lib/api";
 import { getReturnPath } from "@/lib/return-path";
@@ -79,16 +80,7 @@ function ProfileSelection({ next }: { next: string }) {
       {roles?.length === 0 && <p className="mt-5" role="status">Brak dostępnych profili.</p>}
       {roles && roles.length > 0 && (
         <form onSubmit={save} className="mt-8">
-          <fieldset className="grid gap-3" disabled={saving}>
-            <legend className="sr-only">Profil dostępności</legend>
-            {roles.map((role) => (
-              <label key={role.id} className="flex cursor-pointer items-center gap-4 rounded-xl border border-border bg-card p-4 has-checked:border-primary has-checked:bg-primary/5">
-                <input type="radio" name="profile" value={role.code} checked={selected === role.code}
-                  onChange={() => setSelected(role.code)} required className="size-5 shrink-0 accent-primary" />
-                <span className="font-medium">{role.name}</span>
-              </label>
-            ))}
-          </fieldset>
+          <ProfileRoles roles={roles} value={selected} onChange={setSelected} disabled={saving} />
           <Button type="submit" size="lg" className="mt-6 w-full sm:w-auto" disabled={!selected || saving}>
             {saving ? "Zapisywanie…" : "Zapisz i przejdź dalej"}
           </Button>

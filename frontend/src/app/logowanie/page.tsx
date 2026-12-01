@@ -88,12 +88,12 @@ function LogowanieContent() {
         Mapa i zgłoszenia wymagają konta.
       </p>
 
-      <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
+      <form aria-busy={loading} onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
         {mode === "register" ? (
           <label className="flex flex-col gap-1 text-sm">
             Imię
             <input
-              className="rounded-md border border-border bg-background px-3 py-2"
+              className="rounded-md border border-input bg-background px-3 py-2"
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoComplete="name"
@@ -106,7 +106,7 @@ function LogowanieContent() {
           <input
             type="email"
             required
-            className="rounded-md border border-border bg-background px-3 py-2"
+            className="rounded-md border border-input bg-background px-3 py-2"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
@@ -120,7 +120,7 @@ function LogowanieContent() {
               type="password"
               required
               minLength={8}
-              className="rounded-md border border-border bg-background px-3 py-2"
+              className="rounded-md border border-input bg-background px-3 py-2"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={
@@ -130,8 +130,8 @@ function LogowanieContent() {
           </label>
         ) : null}
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-        {info ? <p className="text-sm text-muted-foreground">{info}</p> : null}
+        {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+        {info ? <p className="text-sm text-muted-foreground" role="status">{info}</p> : null}
 
         <Button type="submit" size="lg" disabled={loading}>
           {loading

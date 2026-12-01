@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Route } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -65,6 +66,7 @@ export function RoutePlanner({ position, barriers, onSelect }: {
 
   return (
     <section aria-labelledby="route-heading">
+      <Link href="/bariery" className="sr-only focus:not-sr-only">Przejdź do listy barier bez mapy</Link>
       <form onSubmit={plan} className="mb-4 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
         <h2 id="route-heading" className="flex items-center gap-2 font-heading text-xl font-semibold">
           <Route className="size-5" aria-hidden /> Zaplanuj trasę pieszą
@@ -97,7 +99,7 @@ export function RoutePlanner({ position, barriers, onSelect }: {
         </p>}
         <p className="text-xs text-muted-foreground">Trasa piesza może prowadzić przez zgłoszone bariery. Wyszukiwanie korzysta z danych OpenStreetMap.</p>
         <Button type="submit" disabled={busy}>{busy ? "Wyznaczam…" : "Wyznacz trasę"}</Button>
-        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        {error && <div role="alert" className="text-sm"><p className="text-destructive">{error}</p><p>Możesz ponowić próbę lub <Link className="underline" href="/bariery">przejść do listy barier</Link>.</p></div>}
         {route && <p className="text-sm font-semibold" role="status">
           {route.distance < 1000 ? `${Math.round(route.distance)} m` : `${kilometers.format(route.distance / 1000)} km`}
           {" · "}około {Math.max(1, Math.round(route.duration / 60))} min pieszo
