@@ -60,5 +60,7 @@ jobs:
           cd /opt/bezbarier
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           docker compose pull backend frontend
+          # --remove-orphans drops walking-router (same project, other compose file)
           docker compose up -d --remove-orphans
+          docker compose -f compose.routing.yml up -d walking-router
           docker image prune -f

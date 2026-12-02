@@ -117,7 +117,7 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 - `walking-router` musi być na `bezbarier_app-net` z aliasem `walking-router` (patrz `compose.routing.yml` → `networks.app-net`); inaczej front ma `bad address` / 503 tras
 - Restart bez pusha: `cd /opt/bezbarier && docker compose up -d --force-recreate backend`
 - Routing: `docker compose -f compose.routing.yml up -d walking-router`
-- Deploy CI: push/merge do `master` → GHCR → self-hosted pull (`.github/workflows/deploy.yml`)
+- Deploy CI: push/merge do `master` → GHCR → self-hosted pull; po `up --remove-orphans` workflow **ponownie** startuje `walking-router` (inaczej orphan go kasuje)
 - Lokalny serwis `db` w compose prod jest zbędny, jeśli używacie zewnętrznego `192.168.2.205`
 
 ## Git workflow
