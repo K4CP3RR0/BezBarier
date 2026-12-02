@@ -39,11 +39,37 @@
 4. `pnpm db:seed`
 5. `pnpm start` + front `pnpm dev`
 
-## Czego NIE ma / słabe miejsca
+## Kierunek produktu
 
-- Pełne e2e w CI (jest live happy path za `E2E_LIVE=1`)
-- Omijanie zgłoszonych barier / nawigacja pod profil dostępności (OSRM daje surową trasę pieszą)
-- Nominatim (`place-search` w `compose.routing.yml`, profil `search`) — opcjonalnie na prod
+- **Mobile-first + PWA** — główny UX to telefon (installable / offline-ish mapa i zgłoszenia); desktop drugorzędny
+- **WCAG** — nowe UI: kontrast, focus, etykiety, keyboard, `aria` / live regions; nie psuć a11y przy mapie i formularzach
+- **PBF** — zostaje **mały wycinek** (centrum); nie rozszerzamy Geofabrik/województwa bez decyzji admina. Poza grafem = brak trasy
+
+## Checklista
+
+### Demo-ready (domknięte)
+
+- [x] Resend (reset / verify), `noreply@kacpercichorski.tech`
+- [x] OSRM trasa piesza na `/mapa` + `radiuses=500`
+- [x] `walking-router` na `bezbarier_app-net` (alias) — `compose.routing.yml` w git + `/opt`
+- [x] Smoke: rejestracja → mail → login → mapa → bariera → profil
+- [x] Prod env: `RESEND_*`, `WALKING_ROUTER_IN_DOCKER`
+
+### Kolejne (zespół)
+
+- [ ] PWA: manifest, ikony, service worker / install prompt — **mobilka first**
+- [ ] WCAG pass na kluczowych ekranach (`/logowanie`, `/mapa`, lista barier, `/profil`, onboarding)
+- [ ] Nominatim / szukanie miejsc na prod (`place-search`, opcjonalnie)
+- [ ] Trasa vs bariery (ostrzeżenie / omijanie — nie sam surowy OSRM)
+- [ ] Role / moderacja barier pod demo
+- [ ] UX mapy na mobile (stany ładowania, błędy, gesty)
+
+### Później
+
+- [ ] E2E w CI (nie tylko `E2E_LIVE=1`)
+- [ ] Profil dostępności → wpływ na routing
+- [ ] Bogatsze szablony maili Resend (HTML brand)
+- [ ] ~~Większy PBF~~ — **nie** (zostaje mały obszar)
 
 ## Schemat bazy
 
