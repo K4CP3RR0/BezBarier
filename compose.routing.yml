@@ -20,6 +20,13 @@ services:
     ports:
       - "127.0.0.1:5000:5000"
     restart: unless-stopped
+    networks:
+      default:
+        aliases:
+          - walking-router
+      app-net:
+        aliases:
+          - walking-router
 
   place-search:
     image: mediagis/nominatim:5.3
@@ -34,6 +41,14 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     restart: unless-stopped
+    networks:
+      - default
+      - app-net
 
 volumes:
   nominatim-data:
+
+networks:
+  app-net:
+    external: true
+    name: bezbarier_app-net

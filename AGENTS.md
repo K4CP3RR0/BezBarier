@@ -26,8 +26,10 @@
 - Health: `GET /health/db`
 - CORS: `CORS_ORIGINS` (domyślnie localhost:3000 + prod front)
 - Better Auth: `/api/auth/*` (email/password; reset/verify → Resend gdy `RESEND_API_KEY`, inaczej logi Nest)
+- Prod mail: Resend, domena `kacpercichorski.tech` Verified → `RESEND_FROM=BezBarier <noreply@kacpercichorski.tech>`
 - API: bariery, weryfikacje, uploady, voice notes, `GET/PUT` role użytkownika
-- Front: landing, `/logowanie`, `/mapa` (Leaflet + lista), `/profil`, RequireAuth
+- Front: landing, `/logowanie`, `/mapa` (Leaflet + lista + trasa piesza OSRM), `/profil`, RequireAuth
+- OSRM: `compose.routing.yml` → serwis `walking-router`; front z `WALKING_ROUTER_IN_DOCKER=true`
 
 ## Kolejność setupu DB
 
@@ -39,9 +41,9 @@
 
 ## Czego NIE ma / słabe miejsca
 
-- Domena nadawcy w Resend (domyślnie `onboarding@resend.dev`; prod: własna zweryfikowana)
 - Pełne e2e w CI (jest live happy path za `E2E_LIVE=1`)
-- Mapa kafelkowa jest; routing / nawigacja tras — później
+- Omijanie zgłoszonych barier / nawigacja pod profil dostępności (OSRM daje surową trasę pieszą)
+- Nominatim (`place-search` w `compose.routing.yml`, profil `search`) — opcjonalnie na prod
 
 ## Schemat bazy
 
@@ -72,6 +74,8 @@ RESEND_FROM=BezBarier <onboarding@resend.dev>
 
 ```
 
+Lokalnie bez klucza Resend maile auth idą do logów Nest. Na prod: własny `noreply@…`.
+
 Frontend (`frontend/.env.local`):
 
 ```env
@@ -80,10 +84,13 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 
 ## Prod (`/opt/bezbarier` na serwerze)
 
-- Compose **nie jest w git** — żyje tylko na serwerze
-- Host `.env` używa m.in. `DB_USER` / `DB_PASSWORD` / `DB_NAME` (substytucja compose)
+- Główny Compose app **nie jest w git** — żyje tylko na serwerze; `compose.routing.yml` **jest w git**
+- Host `.env`: m.in. `DB_*`, `DATABASE_*`, `BETTER_AUTH_*`, `CORS_*`, `RESEND_API_KEY`, `RESEND_FROM`
 - Kontener backendu musi dostać `DATABASE_*` (nie wystarczy sam `DATABASE_URL` przy obecnym kodzie)
+- Frontend: `WALKING_ROUTER_IN_DOCKER=true` (host `walking-router`)
+- `walking-router` musi być na `bezbarier_app-net` z aliasem `walking-router` (patrz `compose.routing.yml` → `networks.app-net`); inaczej front ma `bad address` / 503 tras
 - Restart bez pusha: `cd /opt/bezbarier && docker compose up -d --force-recreate backend`
+- Routing: `docker compose -f compose.routing.yml up -d walking-router`
 - Deploy CI: push/merge do `master` → GHCR → self-hosted pull (`.github/workflows/deploy.yml`)
 - Lokalny serwis `db` w compose prod jest zbędny, jeśli używacie zewnętrznego `192.168.2.205`
 
