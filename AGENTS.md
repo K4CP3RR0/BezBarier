@@ -25,7 +25,7 @@
 - Seed: `pnpm db:seed` → `roles`, `barrier_categories`, `barrier_statuses`
 - Health: `GET /health/db`
 - CORS: `CORS_ORIGINS` (domyślnie localhost:3000 + prod front)
-- Better Auth: `/api/auth/*` (email/password; reset/verify = logi Nest bez SMTP)
+- Better Auth: `/api/auth/*` (email/password; reset/verify → Resend gdy `RESEND_API_KEY`, inaczej logi Nest)
 - API: bariery, weryfikacje, uploady, voice notes, `GET/PUT` role użytkownika
 - Front: landing, `/logowanie`, `/mapa` (Leaflet + lista), `/profil`, RequireAuth
 
@@ -39,7 +39,7 @@
 
 ## Czego NIE ma / słabe miejsca
 
-- SMTP produkcyjny (maile auth tylko w logach)
+- Domena nadawcy w Resend (domyślnie `onboarding@resend.dev`; prod: własna zweryfikowana)
 - Pełne e2e w CI (jest live happy path za `E2E_LIVE=1`)
 - Mapa kafelkowa jest; routing / nawigacja tras — później
 
@@ -67,6 +67,8 @@ BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:4000
 CORS_ORIGINS=http://localhost:3000,https://bezbarier.kacpercichorski.tech
 STORAGE_DIR=./storage
+RESEND_API_KEY=
+RESEND_FROM=BezBarier <onboarding@resend.dev>
 
 ```
 

@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { Resend } from 'resend';
 import * as schema from '../database/schema.js';
 
 const pool = new Pool({
@@ -23,9 +24,44 @@ const trustedOrigins = (
   .map((o) => o.trim())
   .filter(Boolean);
 
-/** MVP: bez SMTP — linki lecą do logów Nest. Potem podmienisz na Resend/Mailgun. */
-function logAuthEmail(kind: string, to: string, url: string) {
-  console.log(`[auth-email:${kind}] to=${to} url=${url}`);
+type AuthEmailKind = 'reset-password' | 'verify-email';
+
+const emailCopy: Record<AuthEmailKind, { subject: string; intro: string }> = {
+  'reset-password': {
+    subject: 'Reset hasła — BezBarier',
+    intro: 'Kliknij poniższy link, aby ustawić nowe hasło:',
+  },
+  'verify-email': {
+    subject: 'Potwierdź e-mail — BezBarier',
+    intro: 'Kliknij poniższy link, aby potwierdzić adres e-mail:',
+  },
+};
+
+/** Resend gdy jest RESEND_API_KEY; inaczej link tylko w logach (local/dev). */
+async function sendAuthEmail(kind: AuthEmailKind, to: string, url: string) {
+  const { subject, intro } = emailCopy[kind];
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from =
+    process.env.RESEND_FROM?.trim() || 'BezBarier <onboarding@resend.dev>';
+
+  if (!apiKey) {
+    console.log(`[auth-email:${kind}] to=${to} url=${url}`);
+    return;
+  }
+
+  const resend = new Resend(apiKey);
+  const { error } = await resend.emails.send({
+    from,
+    to,
+    subject,
+    text: `${intro}\n\n${url}\n`,
+    html: `<p>${intro}</p><p><a href="${url}">${url}</a></p>`,
+  });
+
+  if (error) {
+    console.error(`[auth-email:${kind}] Resend failed`, error);
+    throw new Error(`Nie udało się wysłać maila (${kind})`);
+  }
 }
 
 export const auth = betterAuth({
@@ -44,14 +80,14 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     sendResetPassword: async ({ user, url }) => {
-      logAuthEmail('reset-password', user.email, url);
+      await sendAuthEmail('reset-password', user.email, url);
     },
   },
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
-      logAuthEmail('verify-email', user.email, url);
+      await sendAuthEmail('verify-email', user.email, url);
     },
   },
 });

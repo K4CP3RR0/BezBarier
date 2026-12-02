@@ -21,7 +21,8 @@ export async function POST(request: Request) {
     ? "walking-router"
     : "127.0.0.1";
   const points = [start, end].map(({ lng, lat }) => `${lng.toFixed(6)},${lat.toFixed(6)}`).join(";");
-  const url = `http://${host}:5000/route/v1/foot/${points}?geometries=geojson&overview=full&radiuses=100;100`;
+  // 500 m snap — 100 m too tight for plaza / park pins off the footway graph
+  const url = `http://${host}:5000/route/v1/foot/${points}?geometries=geojson&overview=full&radiuses=500;500`;
 
   try {
     const response = await fetch(url, {

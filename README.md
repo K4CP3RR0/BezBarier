@@ -143,13 +143,13 @@ podłącz go do tej samej sieci i ustaw `PLACE_SEARCH_IN_DOCKER=true`.
 **Działa**
 
 - Nest + Drizzle + migracje/seed
-- Better Auth (signup/login; maile reset/verify w logach Nest — bez SMTP)
+- Better Auth (signup/login; maile reset/verify → Resend / fallback logi Nest)
 - API barier / weryfikacji / uploadów / voice notes / ról
 - Front: `/logowanie`, `/mapa` (Leaflet + lista), `/profil`, RequireAuth
 
 **Do zrobienia**
 
-- SMTP (prawdziwy mail reset/verify)
+- Własna domena nadawcy w Resend (prod)
 - E2E w CI (teraz tylko `E2E_LIVE=1` lokalnie)
 - Nawigacja tras / bogatszy UX mapy
 

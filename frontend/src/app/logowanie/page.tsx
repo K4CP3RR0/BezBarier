@@ -35,7 +35,7 @@ function LogowanieContent() {
         });
         if (res.error) throw new Error(res.error.message ?? "Reset nieudany");
         setInfo(
-          "Jeśli konto istnieje, link resetu jest w logach backendu (MVP bez SMTP).",
+          "Jeśli konto istnieje, wysłaliśmy link do resetu hasła na podany e-mail.",
         );
         return;
       }
@@ -49,7 +49,7 @@ function LogowanieContent() {
         if (res.error)
           throw new Error(res.error.message ?? "Rejestracja nieudana");
         setInfo(
-          "Konto utworzone. Link weryfikacji maila jest w logach backendu.",
+          "Konto utworzone. Sprawdź e-mail z linkiem weryfikacji.",
         );
         router.push(onboarding);
       } else {
