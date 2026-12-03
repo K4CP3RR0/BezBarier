@@ -1,5 +1,5 @@
-/* BezBarier — minimal shell service worker (installable / offline-ish). */
-const CACHE = "bezbarier-shell-v1";
+/* BezBarier — shell SW only. Never cache Next runtime chunks. */
+const CACHE = "bezbarier-shell-v2";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -35,16 +35,26 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // API / auth always network-only
-  if (url.pathname.startsWith("/api/")) return;
+  // Next.js / RSC / API — always network (avoids stale chunk errors on /mapa)
+  if (
+    url.pathname.startsWith("/_next/") ||
+    url.pathname.startsWith("/api/") ||
+    request.headers.get("RSC") === "1" ||
+    request.headers.get("Next-Router-Prefetch") === "1" ||
+    request.headers.get("Next-Router-State-Tree") != null
+  ) {
+    return;
+  }
 
   // Navigations: network first, cached shell fallback
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          void caches.open(CACHE).then((cache) => cache.put("/", copy));
+          if (response.ok) {
+            const copy = response.clone();
+            void caches.open(CACHE).then((cache) => cache.put("/", copy));
+          }
           return response;
         })
         .catch(() => caches.match("/") || caches.match(request)),
@@ -52,7 +62,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin static: cache first, then network
+  // Only shell assets use cache-first; everything else network-only
+  const isShellAsset = SHELL.some(
+    (path) => url.pathname === path || url.pathname.endsWith(path),
+  );
+  if (!isShellAsset) return;
+
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
