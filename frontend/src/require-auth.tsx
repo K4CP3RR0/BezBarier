@@ -22,7 +22,12 @@ export function RequireAuth({
 
   if (isPending) {
     return (
-      <p className="px-6 py-16 text-sm text-muted-foreground">
+      <p
+        className="px-6 py-16 text-sm text-muted-foreground"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+      >
         Sprawdzam sesję…
       </p>
     );
