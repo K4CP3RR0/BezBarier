@@ -25,7 +25,7 @@ function ResetHaslaContent() {
         token,
       });
       if (res.error) throw new Error(res.error.message ?? "Reset nieudany");
-      router.push("/logowanie");
+      router.push("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Błąd resetu");
     } finally {

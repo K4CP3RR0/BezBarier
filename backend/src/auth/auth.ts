@@ -24,6 +24,81 @@ const trustedOrigins = (
   .map((o) => o.trim())
   .filter(Boolean);
 
+const authBaseURL = process.env.BETTER_AUTH_URL ?? 'http://localhost:4000';
+
+/** Prefer FRONTEND_URL; otherwise first CORS origin that is not the API host. */
+const frontendOrigin = (() => {
+  const fromEnv = process.env.FRONTEND_URL?.trim();
+  if (fromEnv) return fromEnv.replace(/\/$/, '');
+  try {
+    const apiHost = new URL(authBaseURL).host;
+    const match = trustedOrigins.find((origin) => {
+      try {
+        return new URL(origin).host !== apiHost;
+      } catch {
+        return false;
+      }
+    });
+    if (match) return match.replace(/\/$/, '');
+  } catch {
+    /* fall through */
+  }
+  return (trustedOrigins[0] ?? 'http://localhost:3000').replace(/\/$/, '');
+})();
+
+/** Shared parent domain for sibling subdomains (prod); skip on localhost. */
+function sharedCookieDomain(authUrl: string, frontUrl: string): string | undefined {
+  try {
+    const authHost = new URL(authUrl).hostname;
+    const frontHost = new URL(frontUrl).hostname;
+    if (authHost === 'localhost' || frontHost === 'localhost') return undefined;
+    if (authHost === frontHost) return undefined;
+    const authParts = authHost.split('.');
+    const frontParts = frontHost.split('.');
+    if (authParts.length < 2 || frontParts.length < 2) return undefined;
+    const authRoot = authParts.slice(-2).join('.');
+    const frontRoot = frontParts.slice(-2).join('.');
+    if (authRoot !== frontRoot) return undefined;
+    return `.${authRoot}`;
+  } catch {
+    return undefined;
+  }
+}
+
+const cookieDomain = sharedCookieDomain(authBaseURL, frontendOrigin);
+
+/**
+ * Better Auth emails hit the API first, then redirect via callbackURL.
+ * Empty or relative callbacks land on the backend — force an absolute frontend URL.
+ */
+function ensureFrontendCallback(url: string, fallbackPath: string): string {
+  try {
+    const parsed = new URL(url);
+    const raw = parsed.searchParams.get('callbackURL') ?? '';
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      decoded = raw;
+    }
+    const absolute =
+      decoded.startsWith('http://') || decoded.startsWith('https://')
+        ? decoded
+        : new URL(
+            decoded && decoded !== '/' ? decoded : fallbackPath,
+            `${frontendOrigin}/`,
+          ).toString();
+    const allowed = trustedOrigins.some((origin) => absolute.startsWith(origin));
+    parsed.searchParams.set(
+      'callbackURL',
+      allowed ? absolute : new URL(fallbackPath, `${frontendOrigin}/`).toString(),
+    );
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 type AuthEmailKind = 'reset-password' | 'verify-email';
 
 const emailCopy: Record<AuthEmailKind, { subject: string; intro: string }> = {
@@ -65,7 +140,7 @@ async function sendAuthEmail(kind: AuthEmailKind, to: string, url: string) {
 }
 
 export const auth = betterAuth({
-  baseURL: process.env.BETTER_AUTH_URL ?? 'http://localhost:4000',
+  baseURL: authBaseURL,
   secret: process.env.BETTER_AUTH_SECRET,
   trustedOrigins,
   database: drizzleAdapter(db, {
@@ -77,17 +152,37 @@ export const auth = betterAuth({
       verification: schema.verification,
     },
   }),
+  advanced: cookieDomain
+    ? {
+        crossSubDomainCookies: {
+          enabled: true,
+          domain: cookieDomain,
+        },
+        defaultCookieAttributes: {
+          sameSite: 'lax',
+          secure: true,
+        },
+      }
+    : undefined,
   emailAndPassword: {
     enabled: true,
     sendResetPassword: async ({ user, url }) => {
-      await sendAuthEmail('reset-password', user.email, url);
+      await sendAuthEmail(
+        'reset-password',
+        user.email,
+        ensureFrontendCallback(url, '/reset-hasla'),
+      );
     },
   },
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
-      await sendAuthEmail('verify-email', user.email, url);
+      await sendAuthEmail(
+        'verify-email',
+        user.email,
+        ensureFrontendCallback(url, '/'),
+      );
     },
   },
 });
