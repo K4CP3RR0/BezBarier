@@ -60,15 +60,14 @@ function MapReady() {
 
 type LeafletContainer = HTMLElement & { _leaflet_id?: number };
 
-function clearLeafletStamp(host: HTMLElement | null) {
+/** Only after MapContainer is gone from the tree — never while it is mounted. */
+function scrubOrphanLeafletContainer(host: HTMLElement | null) {
   if (!host) return;
   const container = host.querySelector(
     ".leaflet-container",
   ) as LeafletContainer | null;
-  if (!container) return;
-  // Allow a remount after React Strict Mode / soft nav.
+  if (!container?._leaflet_id) return;
   delete container._leaflet_id;
-  container.replaceChildren();
 }
 
 export type BarriersMapProps = {
@@ -95,17 +94,19 @@ export function BarriersMap({
   route = null,
 }: BarriersMapProps) {
   const hostRef = useRef<HTMLDivElement>(null);
-  // Defer MapContainer until after mount so Strict Mode unmount/remount
-  // gets a clean DOM instead of "container is being reused".
+  // Defer MapContainer until after mount (Strict Mode / soft nav remounts).
   const [showMap, setShowMap] = useState(false);
 
   useEffect(() => {
     setShowMap(true);
-    return () => {
-      setShowMap(false);
-      clearLeafletStamp(hostRef.current);
-    };
+    return () => setShowMap(false);
   }, []);
+
+  // Scrub leftover Leaflet stamp only when the map is not rendered.
+  useEffect(() => {
+    if (showMap) return;
+    scrubOrphanLeafletContainer(hostRef.current);
+  }, [showMap]);
 
   return (
     <div
