@@ -26,7 +26,11 @@ export function BarrierExplorer({ listOnly = false }: { listOnly?: boolean }) {
   return (
     <Suspense
       fallback={
-        <p className="px-6 py-16 text-sm text-muted-foreground">
+        <p
+          className="px-6 py-16 text-sm text-muted-foreground"
+          role="status"
+          aria-busy="true"
+        >
           Sprawdzam sesję…
         </p>
       }
@@ -59,6 +63,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const [description, setDescription] = useState("");
   const [reportBusy, setReportBusy] = useState(false);
   const [reportMessage, setReportMessage] = useState<string | null>(null);
+  const [reportFailed, setReportFailed] = useState(false);
 
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
@@ -81,6 +86,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         if (rows[0]) setCategoryCode(rows[0].code);
       })
       .catch(() => {
+        setReportFailed(true);
         setReportMessage("Nie udało się wczytać kategorii zgłoszeń.");
       });
   }, []);
@@ -137,16 +143,20 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   async function onReport(e: React.FormEvent) {
     e.preventDefault();
     setReportMessage(null);
+    setReportFailed(false);
     if (!session?.user) {
+      setReportFailed(true);
       setReportMessage("Zaloguj się, żeby zgłosić barierę.");
       return;
     }
     const point = reportInput ? reportPoint : coords;
     if (!point) {
+      setReportFailed(true);
       setReportMessage("Podaj prawidłowe współrzędne miejsca zgłoszenia.");
       return;
     }
     if (!categoryCode || description.trim().length < 3) {
+      setReportFailed(true);
       setReportMessage("Wybierz kategorię i wpisz opis (min. 3 znaki).");
       return;
     }
@@ -161,9 +171,11 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         source: "MANUAL",
       });
       setDescription("");
+      setReportFailed(false);
       setReportMessage("Zgłoszenie zapisane.");
       await refreshBarriers(center.lat, center.lng);
     } catch (err) {
+      setReportFailed(true);
       setReportMessage(
         err instanceof Error ? err.message : "Nie udało się zgłosić bariery",
       );
@@ -250,18 +262,24 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
 
   return (
     <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 py-10">
+      <a
+        href="#lista-barier"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:underline"
+      >
+        Przejdź do listy barier
+      </a>
       <div className="flex items-center justify-between gap-4">
         <Link href="/" className="font-heading text-lg font-semibold">
-          BezBarier
+          BezBarier — strona główna
         </Link>
         <div className="flex items-center gap-2">
           {session?.user ? (
             <>
               <Link
                 href="/profil"
-                className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+                className="min-h-11 inline-flex items-center text-sm text-foreground underline underline-offset-4"
               >
-                {session.user.email}
+                Profil ({session.user.email})
               </Link>
               <Button
                 type="button"
@@ -280,16 +298,19 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       </div>
 
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
-        Bariery w okolicy
+        {listOnly ? "Lista barier" : "Mapa i bariery w okolicy"}
       </h1>
       <nav className="mt-3 flex flex-wrap gap-4" aria-label="Widok barier">
-        <Link className="underline" href={listOnly ? "/mapa" : "/bariery"}>
+        <Link
+          className="min-h-11 inline-flex items-center underline"
+          href={listOnly ? "/mapa" : "/bariery"}
+        >
           {listOnly ? "Otwórz mapę" : "Otwórz listę bez mapy"}
         </Link>
-        <a className="underline" href="#lista-barier">
+        <a className="min-h-11 inline-flex items-center underline" href="#lista-barier">
           Przejdź do wyników
         </a>
-        <a className="underline" href="#zgloszenie">
+        <a className="min-h-11 inline-flex items-center underline" href="#zgloszenie">
           Przejdź do zgłoszenia
         </a>
       </nav>
@@ -366,7 +387,11 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
             , aby wysłać zgłoszenie (POST + cookie sesji).
           </p>
         ) : (
-          <form onSubmit={onReport} className="mt-4 flex flex-col gap-3">
+          <form
+            onSubmit={onReport}
+            aria-busy={reportBusy}
+            className="mt-4 flex flex-col gap-3"
+          >
             <PlaceField
               label="Lokalizacja bariery"
               value={reportInput}
@@ -387,10 +412,10 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
                 ? "Wybierz adres lub wpisz współrzędne. Puste pole użyje Twojej lokalizacji."
                 : "Wybierz adres, wpisz np. 53.1235, 18.0084 albo pobierz swoją lokalizację powyżej."}
             </p>
-            <label className="flex flex-col gap-1 text-sm">
+            <label className="flex flex-col gap-1 text-sm font-medium">
               Kategoria
               <select
-                className="rounded-md border border-input bg-background px-3 py-2"
+                className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
                 value={categoryCode}
                 onChange={(e) => setCategoryCode(e.target.value)}
                 required
@@ -406,19 +431,34 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
                 )}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-sm">
+            <label className="flex flex-col gap-1 text-sm font-medium">
               Opis
               <textarea
-                className="min-h-24 rounded-md border border-input bg-background px-3 py-2"
+                className="min-h-24 rounded-md border border-input bg-background px-3 py-2 text-base"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 minLength={3}
                 required
+                aria-describedby="report-description-hint"
                 placeholder="Np. schody bez podjazdu przy wejściu"
               />
+              <span
+                id="report-description-hint"
+                className="text-xs font-normal text-muted-foreground"
+              >
+                Minimum 3 znaki.
+              </span>
             </label>
             {reportMessage ? (
-              <p className="text-sm" role="status">
+              <p
+                className={
+                  reportFailed
+                    ? "text-sm text-destructive"
+                    : "text-sm text-muted-foreground"
+                }
+                role={reportFailed ? "alert" : "status"}
+                aria-live={reportFailed ? "assertive" : "polite"}
+              >
                 {reportMessage}
               </p>
             ) : null}
@@ -426,6 +466,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
               type="submit"
               size="lg"
               disabled={reportBusy || categories.length === 0}
+              className="w-full sm:w-auto"
             >
               {reportBusy ? "Wysyłanie…" : "Wyślij zgłoszenie"}
             </Button>
@@ -433,8 +474,16 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         )}
       </section>
 
-      <div id="lista-barier" tabIndex={-1} className="mt-8">
-        <h2 className="mb-3 font-heading text-xl font-semibold">
+      <section
+        id="lista-barier"
+        tabIndex={-1}
+        aria-labelledby="barrier-list-heading"
+        className="mt-8"
+      >
+        <h2
+          id="barrier-list-heading"
+          className="mb-3 font-heading text-xl font-semibold"
+        >
           Lista barier
         </h2>
         <StatusLine
@@ -446,10 +495,16 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
               : null
           }
         />
-      </div>
+        {!loading && barriers.length > 0 ? (
+          <p className="sr-only" role="status">
+            Znaleziono {barriers.length}{" "}
+            {barriers.length === 1 ? "barierę" : "barier"} w okolicy.
+          </p>
+        ) : null}
+      </section>
 
       {!loading && barriers.length > 0 ? (
-        <ul className="mt-8 flex flex-col gap-8">
+        <ul className="mt-8 flex flex-col gap-8" aria-label="Wyniki barier">
           {barriers.map((b) => (
             <li
               id={`barrier-${b.id}`}
@@ -459,7 +514,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
               }`}
             >
               <details open={selectedId === b.id || undefined}>
-                <summary className="cursor-pointer font-heading text-lg font-semibold">
+                <summary className="min-h-11 cursor-pointer font-heading text-lg font-semibold">
                   {b.category_name} · {b.status_name}
                 </summary>
                 <p className="mt-1 text-sm text-muted-foreground">

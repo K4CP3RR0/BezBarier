@@ -76,25 +76,37 @@ function LogowanieContent() {
 
   return (
     <main className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 py-16">
+      <a
+        href="#logowanie-form"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:underline"
+      >
+        Przejdź do formularza
+      </a>
       <Link
         href="/"
         className="font-heading text-lg font-semibold text-foreground"
       >
-        BezBarier
+        BezBarier — strona główna
       </Link>
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
         {title}
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p id="logowanie-lead" className="mt-2 text-sm text-muted-foreground">
         Mapa i zgłoszenia wymagają konta.
       </p>
 
-      <form aria-busy={loading} onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
+      <form
+        id="logowanie-form"
+        aria-busy={loading}
+        aria-describedby="logowanie-lead"
+        onSubmit={onSubmit}
+        className="mt-8 flex flex-col gap-4"
+      >
         {mode === "register" ? (
-          <label className="flex flex-col gap-1 text-sm">
+          <label className="flex flex-col gap-1 text-sm font-medium">
             Imię
             <input
-              className="rounded-md border border-input bg-background px-3 py-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoComplete="name"
@@ -102,39 +114,53 @@ function LogowanieContent() {
           </label>
         ) : null}
 
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-sm font-medium">
           Email
           <input
             type="email"
             required
-            className="rounded-md border border-input bg-background px-3 py-2"
+            className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
           />
         </label>
 
         {mode !== "reset" ? (
-          <label className="flex flex-col gap-1 text-sm">
+          <label className="flex flex-col gap-1 text-sm font-medium">
             Hasło
             <input
               type="password"
               required
               minLength={8}
-              className="rounded-md border border-input bg-background px-3 py-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={
                 mode === "login" ? "current-password" : "new-password"
               }
+              aria-describedby="password-hint"
             />
+            <span id="password-hint" className="text-xs font-normal text-muted-foreground">
+              Minimum 8 znaków.
+            </span>
           </label>
         ) : null}
 
-        {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-        {info ? <p className="text-sm text-muted-foreground" role="status">{info}</p> : null}
+        {error ? (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {info ? (
+          <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+            {info}
+          </p>
+        ) : null}
 
-        <Button type="submit" size="lg" disabled={loading}>
+        <Button type="submit" size="lg" disabled={loading} className="w-full sm:w-auto">
           {loading
             ? "Chwila…"
             : mode === "login"
@@ -145,11 +171,14 @@ function LogowanieContent() {
         </Button>
       </form>
 
-      <div className="mt-6 flex flex-col gap-2 text-sm text-muted-foreground">
+      <nav
+        className="mt-6 flex flex-col gap-3 text-sm"
+        aria-label="Inne opcje konta"
+      >
         {mode !== "login" ? (
           <button
             type="button"
-            className="text-left underline-offset-4 hover:underline"
+            className="min-h-11 rounded-md text-left text-foreground underline underline-offset-4"
             onClick={() => setMode("login")}
           >
             Wróć do logowania
@@ -159,21 +188,21 @@ function LogowanieContent() {
           <>
             <button
               type="button"
-              className="text-left underline-offset-4 hover:underline"
+              className="min-h-11 rounded-md text-left text-foreground underline underline-offset-4"
               onClick={() => setMode("register")}
             >
               Nie masz konta? Zarejestruj się
             </button>
             <button
               type="button"
-              className="text-left underline-offset-4 hover:underline"
+              className="min-h-11 rounded-md text-left text-foreground underline underline-offset-4"
               onClick={() => setMode("reset")}
             >
               Nie pamiętam hasła
             </button>
           </>
         ) : null}
-      </div>
+      </nav>
     </main>
   );
 }

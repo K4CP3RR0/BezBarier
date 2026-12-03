@@ -74,7 +74,7 @@ function ProfilInner() {
     <main className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 py-16">
       <div className="flex items-center justify-between gap-4">
         <Link href="/mapa" className="font-heading text-lg font-semibold">
-          BezBarier
+          BezBarier — mapa
         </Link>
         <Button
           type="button"
@@ -92,25 +92,49 @@ function ProfilInner() {
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
         Profil
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground">{session?.user.email}</p>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Zalogowano jako {session?.user.email}
+      </p>
 
-      <form onSubmit={onSave} className="mt-8 flex flex-col gap-4">
-        <ProfileRoles roles={allRoles} value={selected} onChange={setSelected} disabled={busy} />
+      <form
+        onSubmit={onSave}
+        aria-busy={busy}
+        className="mt-8 flex flex-col gap-4"
+      >
+        <ProfileRoles
+          roles={allRoles}
+          value={selected}
+          onChange={setSelected}
+          disabled={busy}
+        />
 
         {mine.length > 0 ? (
-          <p className="text-xs text-muted-foreground">
-            Teraz:{" "}
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            Aktualna rola główna:{" "}
             {mine
               .filter((r) => r.isPrimary)
               .map((r) => r.name)
-              .join(", ") || "brak głównej"}
+              .join(", ") || "brak"}
           </p>
         ) : null}
 
-        {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-        {info ? <p className="text-sm text-muted-foreground" role="status">{info}</p> : null}
+        {error ? (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {info ? (
+          <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+            {info}
+          </p>
+        ) : null}
 
-        <Button type="submit" size="lg" disabled={busy || !selected}>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={busy || !selected}
+          className="w-full sm:w-auto"
+        >
           {busy ? "Zapisywanie…" : "Zapisz rolę"}
         </Button>
       </form>

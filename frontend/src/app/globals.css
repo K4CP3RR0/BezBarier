@@ -60,7 +60,8 @@
   --secondary: oklch(0.966 0.005 106.5);
   --secondary-foreground: oklch(0.228 0.013 107.4);
   --muted: oklch(0.966 0.005 106.5);
-  --muted-foreground: oklch(0.47 0.031 107.3);
+  /* ~4.7:1+ on white — safer than previous for body/hint text */
+  --muted-foreground: oklch(0.42 0.028 107.3);
   --accent: oklch(0.966 0.005 106.5);
   --accent-foreground: oklch(0.228 0.013 107.4);
   --destructive: oklch(0.577 0.245 27.325);
@@ -183,7 +184,13 @@
   }
 }
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 3px solid currentColor;
+  outline: 3px solid var(--foreground);
   outline-offset: 3px;
   scroll-margin-block: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
 }

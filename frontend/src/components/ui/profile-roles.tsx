@@ -16,7 +16,7 @@ export function ProfileRoles({ roles, value, onChange, disabled }: {
     <fieldset className="grid gap-3" disabled={disabled}>
       <legend className="mb-2 text-sm font-medium">Profil dostępności</legend>
       {roles.map((role) => (
-        <label key={role.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-input bg-card p-4 has-checked:border-primary has-checked:bg-primary/5">
+        <label key={role.id} className="flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border border-input bg-card p-4 has-checked:border-primary has-checked:bg-primary/5">
           <input type="radio" name="profile" value={role.code} checked={value === role.code}
             onChange={() => onChange(role.code)} required className="mt-1 size-5 shrink-0 accent-primary"
             aria-labelledby={"profile-name-" + role.id} aria-describedby={descriptions[role.code] ? 'profile-description-' + role.id : undefined} />

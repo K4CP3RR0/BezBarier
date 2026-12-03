@@ -65,27 +65,72 @@ function ProfileSelection({ next }: { next: string }) {
 
   return (
     <main className="mx-auto w-full max-w-2xl px-6 py-12 sm:py-20">
-      <Link href="/" className="font-heading text-lg font-semibold">BezBarier</Link>
+      <a
+        href="#onboarding-form"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:underline"
+      >
+        Przejdź do wyboru profilu
+      </a>
+      <Link href="/" className="font-heading text-lg font-semibold">
+        BezBarier — strona główna
+      </Link>
       <h1 className="mt-8 font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
         Wybierz swój profil
       </h1>
-      <p className="mt-3 text-muted-foreground">Możesz go później zmienić w ustawieniach profilu.</p>
-      {error && <p className="mt-5 text-sm text-destructive" role="alert">{error}</p>}
-      {roles === null && (error ? (
-        <Button className="mt-4" variant="outline" onClick={() => {
-          setError("");
-          setAttempt(attempt + 1);
-        }}>Spróbuj ponownie</Button>
-      ) : <p className="mt-5" role="status">Ładowanie profili…</p>)}
-      {roles?.length === 0 && <p className="mt-5" role="status">Brak dostępnych profili.</p>}
-      {roles && roles.length > 0 && (
-        <form onSubmit={save} className="mt-8">
-          <ProfileRoles roles={roles} value={selected} onChange={setSelected} disabled={saving} />
-          <Button type="submit" size="lg" className="mt-6 w-full sm:w-auto" disabled={!selected || saving}>
+      <p id="onboarding-lead" className="mt-3 text-muted-foreground">
+        Możesz go później zmienić w ustawieniach profilu.
+      </p>
+      {error ? (
+        <p className="mt-5 text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {roles === null &&
+        (error ? (
+          <Button
+            className="mt-4"
+            variant="outline"
+            onClick={() => {
+              setError("");
+              setAttempt(attempt + 1);
+            }}
+          >
+            Spróbuj ponownie
+          </Button>
+        ) : (
+          <p className="mt-5" role="status" aria-busy="true">
+            Ładowanie profili…
+          </p>
+        ))}
+      {roles?.length === 0 ? (
+        <p className="mt-5" role="status">
+          Brak dostępnych profili.
+        </p>
+      ) : null}
+      {roles && roles.length > 0 ? (
+        <form
+          id="onboarding-form"
+          onSubmit={save}
+          aria-busy={saving}
+          aria-describedby="onboarding-lead"
+          className="mt-8"
+        >
+          <ProfileRoles
+            roles={roles}
+            value={selected}
+            onChange={setSelected}
+            disabled={saving}
+          />
+          <Button
+            type="submit"
+            size="lg"
+            className="mt-6 w-full sm:w-auto"
+            disabled={!selected || saving}
+          >
             {saving ? "Zapisywanie…" : "Zapisz i przejdź dalej"}
           </Button>
         </form>
-      )}
+      ) : null}
     </main>
   );
 }

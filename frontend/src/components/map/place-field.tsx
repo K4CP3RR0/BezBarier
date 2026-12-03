@@ -54,7 +54,10 @@ export function PlaceField({ label, value, onChange, onSelect }: {
     <div className="space-y-2">
       <label className="flex flex-col gap-1 text-sm font-medium">
         {label}
-        <input ref={input} value={value} onChange={(event) => {
+        <input
+          ref={input}
+          value={value}
+          onChange={(event) => {
           activeSearch.current?.abort();
           activeSearch.current = null;
           setSearching(false);
@@ -66,7 +69,8 @@ export function PlaceField({ label, value, onChange, onSelect }: {
             void search();
           }
         }} maxLength={120} placeholder="Adres, miejsce lub współrzędne"
-          className="rounded-md border border-border bg-background px-3 py-2 font-normal" />
+          autoComplete="street-address"
+          className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base font-normal" />
       </label>
       <Button type="button" variant="outline" size="sm" disabled={!canSearch || searching} onClick={() => void search()}>
         {searching ? "Szukam…" : `Szukaj miejsca (${label.toLowerCase()})`}
