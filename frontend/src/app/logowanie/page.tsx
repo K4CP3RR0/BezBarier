@@ -57,8 +57,6 @@ function LogowanieContent() {
         const res = await authClient.signIn.email({ email, password });
         if (res.error)
           throw new Error(res.error.message ?? "Logowanie nieudane");
-        // Wait for session atom before /mapa — avoids RequireAuth bounce / blank error
-        await authClient.getSession();
         const roles = await getMyRoles().catch(() => []);
         router.push(roles.some((role) => role.isPrimary) ? next : onboarding);
       }

@@ -12,15 +12,15 @@ export function RequireAuth({
   next?: string;
 }) {
   const router = useRouter();
-  const { data: session, isPending, isRefetching } = authClient.useSession();
+  const { data: session, isPending } = authClient.useSession();
 
   useEffect(() => {
-    if (!isPending && !isRefetching && !session) {
+    if (!isPending && !session) {
       router.replace(`/logowanie?next=${encodeURIComponent(next)}`);
     }
-  }, [isPending, isRefetching, session, router, next]);
+  }, [isPending, session, router, next]);
 
-  if (isPending || (isRefetching && !session)) {
+  if (isPending) {
     return (
       <p
         className="px-6 py-16 text-sm text-muted-foreground"
