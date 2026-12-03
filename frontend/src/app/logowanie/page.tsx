@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { getMyRoles } from "@/lib/api";
 import { getReturnPath } from "@/lib/return-path";
 
 function LogowanieContent() {
-  const router = useRouter();
   const search = useSearchParams();
   const next = getReturnPath(search.get("next"));
   const onboarding = `/onboarding?next=${encodeURIComponent(next)}`;
@@ -52,13 +51,17 @@ function LogowanieContent() {
         setInfo(
           "Konto utworzone. Sprawdź e-mail z linkiem weryfikacji.",
         );
-        router.push(onboarding);
+        // Full navigation so RequireAuth reads a fresh session (soft push bounced back here).
+        window.location.assign(onboarding);
       } else {
         const res = await authClient.signIn.email({ email, password });
         if (res.error)
           throw new Error(res.error.message ?? "Logowanie nieudane");
         const roles = await getMyRoles().catch(() => []);
-        router.push(roles.some((role) => role.isPrimary) ? next : onboarding);
+        const target = roles.some((role) => role.isPrimary) ? next : onboarding;
+        // Full navigation avoids session-atom race: soft router.push hit /mapa
+        // while session was still null and RequireAuth sent the user back to login.
+        window.location.assign(target);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Błąd auth");
