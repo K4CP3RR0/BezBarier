@@ -45,6 +45,7 @@ function LogowanieContent() {
           name: name.trim() || email,
           email,
           password,
+          callbackURL: `${window.location.origin}/`,
         });
         if (res.error)
           throw new Error(res.error.message ?? "Rejestracja nieudana");
