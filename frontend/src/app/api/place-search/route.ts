@@ -1,8 +1,31 @@
+type NominatimAddress = {
+  road?: string;
+  pedestrian?: string;
+  footway?: string;
+  path?: string;
+  house_number?: string;
+  neighbourhood?: string;
+  suburb?: string;
+  city?: string;
+  town?: string;
+  village?: string;
+  municipality?: string;
+  postcode?: string;
+  amenity?: string;
+  shop?: string;
+  tourism?: string;
+  building?: string;
+};
+
 type NominatimResult = {
   place_id?: number;
   display_name?: string;
+  name?: string;
   lat?: string;
   lon?: string;
+  type?: string;
+  addresstype?: string;
+  address?: NominatimAddress;
 };
 
 function nominatimHosts(): string[] {
@@ -14,13 +37,61 @@ function nominatimHosts(): string[] {
       /* fall through */
     }
   }
-  // Docker front → place-search DNS; local Next → 127.0.0.1 (mapped port).
-  // Try both so a missing PLACE_SEARCH_IN_DOCKER on prod still works when
-  // the container shares bezbarier_app-net with Nominatim.
   if (process.env.PLACE_SEARCH_IN_DOCKER === "true") {
     return ["http://place-search:8080", "http://127.0.0.1:8080"];
   }
   return ["http://127.0.0.1:8080", "http://place-search:8080"];
+}
+
+/** Short PL label: "Gdańska 12, Bydgoszcz" instead of full OSM dump. */
+function formatPlaceLabel(result: NominatimResult): string {
+  const address = result.address;
+  if (address) {
+    const street =
+      address.road ||
+      address.pedestrian ||
+      address.footway ||
+      address.path ||
+      undefined;
+    const poi =
+      result.name ||
+      address.amenity ||
+      address.shop ||
+      address.tourism ||
+      address.building;
+    const city =
+      address.city ||
+      address.town ||
+      address.village ||
+      address.municipality;
+    const district = address.suburb || address.neighbourhood;
+
+    const head: string[] = [];
+    if (poi && poi !== street) head.push(poi);
+    if (street) {
+      head.push(
+        address.house_number
+          ? `${street} ${address.house_number}`
+          : street,
+      );
+    } else if (!head.length && result.name) {
+      head.push(result.name);
+    }
+
+    const tail = [district, city].filter(
+      (part): part is string =>
+        typeof part === "string" && part.length > 0 && !head.includes(part),
+    );
+    const label = [...head, ...tail].join(", ");
+    if (label) return label;
+  }
+
+  // Fallback: first 2–3 comma segments of display_name
+  const parts = (result.display_name ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.slice(0, 3).join(", ") || result.display_name || "Miejsce";
 }
 
 async function searchOne(
@@ -32,6 +103,7 @@ async function searchOne(
   url.search = new URLSearchParams({
     q: query,
     format: "jsonv2",
+    addressdetails: "1",
     limit: "5",
     countrycodes: "pl",
     "accept-language": "pl",
@@ -75,7 +147,14 @@ export async function POST(request: Request) {
         ) {
           return [];
         }
-        return [{ id: result.place_id, label: result.display_name, lat, lng }];
+        return [
+          {
+            id: result.place_id,
+            label: formatPlaceLabel(result),
+            lat,
+            lng,
+          },
+        ];
       });
       return Response.json({ places });
     } catch (error) {

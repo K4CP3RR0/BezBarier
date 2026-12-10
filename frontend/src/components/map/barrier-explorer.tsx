@@ -98,6 +98,9 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const [mapFocusKey, setMapFocusKey] = useState(0);
   const [canModerate, setCanModerate] = useState(false);
   const [pendingOnly, setPendingOnly] = useState(false);
+  const [searchPlace, setSearchPlace] = useState<
+    (Point & { label: string }) | null
+  >(null);
   const sheetDrag = useRef<{ y: number; expanded: boolean } | null>(null);
   const sheetDragMoved = useRef(false);
   const didAutoLocate = useRef(false);
@@ -327,6 +330,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   function beginRoutePick(endpoint: "start" | "end") {
     setReportPick(false);
     setSelectedId(null);
+    setSearchPlace(null);
     setSheet("route");
     setSheetExpanded(false);
     planner.setPicking(endpoint);
@@ -337,6 +341,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   function beginReportPick() {
     planner.setPicking(null);
     setSelectedId(null);
+    setSearchPlace(null);
     setSheet("report");
     setSheetExpanded(false);
     setReportPick(true);
@@ -445,10 +450,16 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setActionMessage("Zapisano weryfikację.");
       await refreshBarriers(center.lat, center.lng);
     } catch (err) {
+      const status =
+        err && typeof err === "object" && "status" in err
+          ? Number((err as { status?: number }).status)
+          : 0;
       setError(
-        err instanceof Error
-          ? err.message
-          : "Nie udało się zapisać weryfikacji",
+        status === 409
+          ? "Tę akcję już zapisałeś dla tej bariery."
+          : err instanceof Error
+            ? err.message
+            : "Nie udało się zapisać weryfikacji",
       );
     } finally {
       setActionBusyId(null);
@@ -570,8 +581,9 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
     );
   }
 
-  const mapLat = coords?.lat ?? center.lat;
-  const mapLng = coords?.lng ?? center.lng;
+  // View follows `center` (search / pick / area). GPS is only the blue dot.
+  const mapLat = center.lat;
+  const mapLng = center.lng;
 
   const peekLabel = planner.route
     ? `Trasa · ${
@@ -606,7 +618,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         <BarriersMapDynamic
           lat={mapLat}
           lng={mapLng}
-          hasPosition={coords !== null}
+          userPosition={coords}
           barriers={barriers}
           onSelect={openBarrier}
           start={planner.start}
@@ -656,8 +668,14 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
             onFocus={() => setSheetExpanded(false)}
             onSelect={(place) => {
               selectArea(place.lat, place.lng);
+              setMapFocusKey((n) => n + 1);
               setSheetExpanded(false);
-              setGpsMessage(`Przesunięto mapę: ${place.label}`);
+              setSearchPlace({
+                lat: place.lat,
+                lng: place.lng,
+                label: place.label,
+              });
+              setGpsMessage("");
             }}
           />
         </div>
@@ -714,7 +732,79 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         ) : null}
       </div>
 
-      {statusBanner ? (
+      {searchPlace && !isPicking ? (
+        <div
+          role="region"
+          aria-label="Wybrane miejsce z wyszukiwania"
+          className="absolute inset-x-3 top-[4.75rem] z-30 rounded-2xl border border-border bg-background p-3 shadow-lg sm:top-20"
+        >
+          <p className="truncate text-sm font-semibold text-foreground">
+            {searchPlace.label}
+          </p>
+          <p className="mt-0.5 text-xs text-foreground/75">
+            Co chcesz zrobić z tym miejscem?
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11 flex-1"
+              onClick={() => {
+                planner.change("end", searchPlace.label, searchPlace);
+                setSearchPlace(null);
+                setSheet("route");
+                setSheetExpanded(true);
+                setActionMessage("Ustawiono jako cel trasy.");
+              }}
+            >
+              Cel trasy
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="min-h-11 flex-1"
+              onClick={() => {
+                planner.change("start", searchPlace.label, searchPlace);
+                setSearchPlace(null);
+                setSheet("route");
+                setSheetExpanded(true);
+                setActionMessage("Ustawiono jako start trasy.");
+              }}
+            >
+              Start
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11 flex-1"
+              onClick={() => {
+                setReportPoint(searchPlace);
+                setReportInput(searchPlace.label);
+                setReportPick(false);
+                setSearchPlace(null);
+                openTab("report");
+                setActionMessage("Lokalizacja zgłoszenia z wyszukiwania.");
+              }}
+            >
+              Zgłoś tu
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-h-11"
+              aria-label="Zamknij wybrane miejsce"
+              onClick={() => setSearchPlace(null)}
+            >
+              <X className="size-4" aria-hidden />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {statusBanner && !searchPlace ? (
         <p
           role={error && statusBanner === error ? "alert" : "status"}
           aria-live={error && statusBanner === error ? "assertive" : "polite"}
@@ -1325,21 +1415,27 @@ function BarrierDetailPanel({
           <div className="flex flex-wrap gap-2">
             {(
               [
-                ["CONFIRM", "Potwierdź"],
-                ["DENY", "Odrzuć"],
-                ["RESOLVED", "Usunięta"],
+                ["CONFIRM", "Potwierdź", barrier.status_code === "CONFIRMED"],
+                ["DENY", "Odrzuć", barrier.status_code === "DISPUTED"],
+                ["RESOLVED", "Usunięta", barrier.status_code === "RESOLVED"],
               ] as const
-            ).map(([action, label]) => (
+            ).map(([action, label, done]) => (
               <Button
                 key={action}
                 type="button"
                 size="sm"
                 className="min-h-11"
                 variant={action === "DENY" ? "outline" : "default"}
-                disabled={actionBusyId === `${barrier.id}:${action}`}
+                disabled={
+                  done || actionBusyId === `${barrier.id}:${action}`
+                }
                 onClick={() => onVerify(barrier.id, action)}
               >
-                {actionBusyId === `${barrier.id}:${action}` ? "…" : label}
+                {actionBusyId === `${barrier.id}:${action}`
+                  ? "…"
+                  : done
+                    ? `${label} ✓`
+                    : label}
               </Button>
             ))}
           </div>
@@ -1349,7 +1445,10 @@ function BarrierDetailPanel({
               type="file"
               accept="image/*"
               className="text-sm"
-              disabled={photoBusyId === barrier.id}
+              disabled={
+                photoBusyId === barrier.id ||
+                barrier.status_code === "CONFIRMED"
+              }
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
@@ -1634,21 +1733,25 @@ function BarrierActions({
       <div className="flex flex-wrap gap-2">
         {(
           [
-            ["CONFIRM", "Potwierdź"],
-            ["DENY", "Odrzuć"],
-            ["RESOLVED", "Usunięta"],
+            ["CONFIRM", "Potwierdź", barrier.status_code === "CONFIRMED"],
+            ["DENY", "Odrzuć", barrier.status_code === "DISPUTED"],
+            ["RESOLVED", "Usunięta", barrier.status_code === "RESOLVED"],
           ] as const
-        ).map(([action, label]) => (
+        ).map(([action, label, done]) => (
           <Button
             key={action}
             className="min-h-11"
             type="button"
             size="sm"
             variant={action === "DENY" ? "outline" : "default"}
-            disabled={actionBusyId === `${barrier.id}:${action}`}
+            disabled={done || actionBusyId === `${barrier.id}:${action}`}
             onClick={() => onVerify(barrier.id, action)}
           >
-            {actionBusyId === `${barrier.id}:${action}` ? "…" : label}
+            {actionBusyId === `${barrier.id}:${action}`
+              ? "…"
+              : done
+                ? `${label} ✓`
+                : label}
           </Button>
         ))}
       </div>

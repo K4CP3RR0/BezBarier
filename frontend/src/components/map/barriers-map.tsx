@@ -149,9 +149,11 @@ function scrubOrphanLeafletContainer(host: HTMLElement | null) {
 }
 
 export type BarriersMapProps = {
+  /** Map view center (search / area / locate). */
   lat: number;
   lng: number;
-  hasPosition?: boolean;
+  /** Blue GPS dot — independent from view center. */
+  userPosition?: Point | null;
   barriers: BarrierNearby[];
   onSelect?: (id: string) => void;
   onPick?: (point: Point) => void;
@@ -172,7 +174,7 @@ export type BarriersMapProps = {
 export function BarriersMap({
   lat,
   lng,
-  hasPosition = true,
+  userPosition = null,
   barriers,
   onSelect,
   onPick,
@@ -274,9 +276,9 @@ export function BarriersMap({
             </>
           ) : null}
 
-          {hasPosition ? (
+          {userPosition ? (
             <CircleMarker
-              center={[lat, lng]}
+              center={[userPosition.lat, userPosition.lng]}
               radius={9}
               pathOptions={{
                 color: "#fff",

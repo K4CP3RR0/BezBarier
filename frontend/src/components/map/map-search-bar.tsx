@@ -127,7 +127,9 @@ export function MapSearchBar({
               }
             }}
             placeholder="Szukaj miejsca lub 53.12, 18.00"
-            autoComplete="street-address"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
             className="w-full bg-transparent py-3 text-base text-foreground outline-none placeholder:text-foreground/55 focus-visible:outline-none"
           />
         </label>

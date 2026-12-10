@@ -40,6 +40,26 @@ export type CreateVerificationInput = {
 
 const DUPLICATE_RADIUS_METERS = 10;
 
+/** Walk Drizzle/pg error chain for Postgres SQLSTATE (e.g. 23505 unique). */
+function pgErrorCode(error: unknown): string {
+  let current: unknown = error;
+  for (let i = 0; i < 6 && current; i++) {
+    if (typeof current === 'object' && current !== null) {
+      if (
+        'code' in current &&
+        typeof (current as { code?: unknown }).code === 'string'
+      ) {
+        return (current as { code: string }).code;
+      }
+      current =
+        'cause' in current ? (current as { cause?: unknown }).cause : undefined;
+      continue;
+    }
+    break;
+  }
+  return '';
+}
+
 @Injectable()
 export class BarriersService {
   constructor(@Inject(DRIZZLE) private readonly db: DrizzleDb) {}
@@ -318,12 +338,10 @@ export class BarriersService {
 
       return row;
     } catch (error: unknown) {
-      const code =
-        typeof error === 'object' && error && 'code' in error
-          ? String((error as { code?: string }).code)
-          : '';
-      if (code === '23505') {
-        throw new ConflictException('Verification already exists for this action');
+      if (pgErrorCode(error) === '23505') {
+        throw new ConflictException(
+          'Już zapisałeś tę akcję weryfikacji dla tej bariery.',
+        );
       }
       throw error;
     }
