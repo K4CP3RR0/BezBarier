@@ -3,7 +3,8 @@ import type { AppRole } from "@/lib/api";
 const descriptions: Record<string, string> = {
   BLIND: "Zapisuje preferencję dla osób niewidomych i słabowidzących. Lista barier jest dostępna z klawiatury.",
   WHEELCHAIR: "Zapisuje preferencję dotyczącą mobilności. Na liście możesz sprawdzić informacje o zgłoszonych barierach.",
-  VOLUNTEER: "Zapisuje preferencję wolontariusza lub audytora. Możesz zgłaszać i weryfikować bariery.",
+  VOLUNTEER:
+    "Profil wolontariusza / audytora — możesz potwierdzać, odrzucać i zamykać zgłoszenia barier.",
 };
 
 export function ProfileRoles({ roles, value, onChange, disabled }: {
@@ -22,7 +23,14 @@ export function ProfileRoles({ roles, value, onChange, disabled }: {
             aria-labelledby={"profile-name-" + role.id} aria-describedby={descriptions[role.code] ? 'profile-description-' + role.id : undefined} />
           <span>
             <span id={"profile-name-" + role.id} className="block font-medium">{role.name}</span>
-            {descriptions[role.code] && <span id={'profile-description-' + role.id} className="mt-1 block text-sm text-muted-foreground">{descriptions[role.code]}</span>}
+            {descriptions[role.code] && (
+              <span
+                id={"profile-description-" + role.id}
+                className="mt-1 block text-sm text-foreground/85"
+              >
+                {descriptions[role.code]}
+              </span>
+            )}
           </span>
         </label>
       ))}

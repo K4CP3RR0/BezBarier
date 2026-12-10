@@ -1,11 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DRIZZLE } from '../database/database.constants.js';
 import type { DrizzleDb } from '../database/database.types.js';
 import {
@@ -13,6 +14,8 @@ import {
   barriers,
   barrierStatuses,
   barrierVerifications,
+  roles,
+  userRoles,
 } from '../database/schema.js';
 
 export type CreateBarrierInput = {
@@ -49,9 +52,26 @@ export class BarriersService {
     return this.db.select().from(barrierStatuses);
   }
 
-  async listNearby(lat: number, lng: number, radiusMeters = 500) {
+  async listNearby(
+    lat: number,
+    lng: number,
+    radiusMeters = 500,
+    statusCode?: string,
+  ) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
       throw new BadRequestException('lat and lng are required numbers');
+    }
+
+    const statusFilter =
+      statusCode && statusCode.trim()
+        ? statusCode.trim().toUpperCase()
+        : null;
+
+    if (
+      statusFilter &&
+      !['REPORTED', 'CONFIRMED', 'RESOLVED', 'DISPUTED'].includes(statusFilter)
+    ) {
+      throw new BadRequestException('Unknown statusCode');
     }
 
     const result = await this.db.execute(sql`
@@ -78,11 +98,27 @@ export class BarriersService {
           ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
           ${radiusMeters}
         )
+        AND (${statusFilter}::text IS NULL OR s.code = ${statusFilter})
       ORDER BY b.created_at DESC
       LIMIT 200
     `);
 
     return result.rows;
+  }
+
+  /** Demo moderation: only VOLUNTEER profile may confirm / deny / resolve. */
+  async assertVolunteer(userId: string) {
+    const [row] = await this.db
+      .select({ code: roles.code })
+      .from(userRoles)
+      .innerJoin(roles, eq(userRoles.roleId, roles.id))
+      .where(and(eq(userRoles.userId, userId), eq(roles.code, 'VOLUNTEER')))
+      .limit(1);
+    if (!row) {
+      throw new ForbiddenException(
+        'Weryfikacja barier wymaga profilu wolontariusza.',
+      );
+    }
   }
 
   async getById(id: string) {
@@ -212,6 +248,7 @@ export class BarriersService {
       throw new BadRequestException('Authentication required');
     }
 
+    await this.assertVolunteer(userId);
     await this.getById(barrierId);
 
     try {

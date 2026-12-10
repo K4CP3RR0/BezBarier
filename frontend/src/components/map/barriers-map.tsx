@@ -13,9 +13,21 @@ import {
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "leaflet-rotate";
 import type { BarrierNearby } from "@/lib/api";
 import type { Point, WalkingRoute } from "@/lib/walking-route";
 import { cn } from "@/lib/utils";
+
+/** Extra MapContainer options from leaflet-rotate (not in react-leaflet types). */
+type RotateMapOptions = {
+  rotate?: boolean;
+  touchRotate?: boolean;
+  bearing?: number;
+  pitch?: number;
+  pitchDrag?: boolean;
+  touchPitch?: boolean;
+  rotateControl?: boolean | { closeOnZeroBearing?: boolean };
+};
 
 const barrierIcon = L.icon({
   iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
@@ -209,7 +221,7 @@ export function BarriersMap({
         className,
       )}
       role="application"
-      aria-label="Interaktywna mapa — przesuwaj, powiększaj, wybieraj bariery"
+      aria-label="Interaktywna mapa — przesuwaj, powiększaj, obracaj dwoma palcami, wybieraj bariery"
     >
       {!showMap ? (
         <div
@@ -227,6 +239,16 @@ export function BarriersMap({
           className="h-full w-full"
           scrollWheelZoom
           zoomControl={false}
+          {...({
+            rotate: true,
+            touchRotate: true,
+            bearing: 0,
+            pitch: 0,
+            pitchDrag: false,
+            touchPitch: false,
+            // Compass control: tap to reset north (Maps-like)
+            rotateControl: { closeOnZeroBearing: false },
+          } satisfies RotateMapOptions)}
         >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'

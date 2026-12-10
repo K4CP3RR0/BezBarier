@@ -77,8 +77,9 @@ function ProfileSelection({ next }: { next: string }) {
       <h1 className="mt-8 font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
         Wybierz swój profil
       </h1>
-      <p id="onboarding-lead" className="mt-3 text-muted-foreground">
-        Możesz go później zmienić w ustawieniach profilu.
+      <p id="onboarding-lead" className="mt-3 text-sm text-foreground/85">
+        Możesz go później zmienić w ustawieniach profilu. Profil wolontariusza
+        pozwala weryfikować zgłoszenia.
       </p>
       {error ? (
         <p className="mt-5 text-sm text-destructive" role="alert">

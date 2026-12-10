@@ -94,7 +94,7 @@ function LogowanieContent() {
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
         {title}
       </h1>
-      <p id="logowanie-lead" className="mt-2 text-sm text-muted-foreground">
+      <p id="logowanie-lead" className="mt-2 text-sm text-foreground/85">
         Mapa i zgłoszenia wymagają konta.
       </p>
 
@@ -109,7 +109,7 @@ function LogowanieContent() {
           <label className="flex flex-col gap-1 text-sm font-medium">
             Imię
             <input
-              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
+              className="bb-field"
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoComplete="name"
@@ -122,7 +122,7 @@ function LogowanieContent() {
           <input
             type="email"
             required
-            className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
+            className="bb-field"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
@@ -138,7 +138,7 @@ function LogowanieContent() {
               type="password"
               required
               minLength={8}
-              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
+              className="bb-field"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={
@@ -146,7 +146,7 @@ function LogowanieContent() {
               }
               aria-describedby="password-hint"
             />
-            <span id="password-hint" className="text-xs font-normal text-muted-foreground">
+            <span id="password-hint" className="text-xs font-normal text-foreground/75">
               Minimum 8 znaków.
             </span>
           </label>
@@ -158,7 +158,7 @@ function LogowanieContent() {
           </p>
         ) : null}
         {info ? (
-          <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+          <p className="text-sm text-foreground/85" role="status" aria-live="polite">
             {info}
           </p>
         ) : null}
@@ -214,7 +214,9 @@ export default function LogowaniePage() {
   return (
     <Suspense
       fallback={
-        <p className="px-6 py-16 text-sm text-muted-foreground">Ładowanie…</p>
+        <p className="px-6 py-16 text-sm text-foreground/85" role="status" aria-busy="true">
+          Ładowanie…
+        </p>
       }
     >
       <LogowanieContent />

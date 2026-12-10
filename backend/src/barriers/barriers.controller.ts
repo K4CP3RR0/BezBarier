@@ -35,11 +35,13 @@ export class BarriersController {
     @Query('lat') latRaw?: string,
     @Query('lng') lngRaw?: string,
     @Query('radiusMeters') radiusRaw?: string,
+    @Query('statusCode') statusCode?: string,
   ) {
     return this.barriers.listNearby(
       Number(latRaw),
       Number(lngRaw),
       radiusRaw ? Number(radiusRaw) : 500,
+      statusCode,
     );
   }
 

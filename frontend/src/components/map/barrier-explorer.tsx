@@ -18,6 +18,7 @@ import {
   createVerification,
   createVoiceNote,
   getCategories,
+  getMyRoles,
   getNearbyBarriers,
   uploadFile,
   type BarrierCategory,
@@ -95,6 +96,8 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   /** Yanosik-style: map first, panel collapsed until needed */
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [mapFocusKey, setMapFocusKey] = useState(0);
+  const [canModerate, setCanModerate] = useState(false);
+  const [pendingOnly, setPendingOnly] = useState(false);
   const sheetDrag = useRef<{ y: number; expanded: boolean } | null>(null);
   const sheetDragMoved = useRef(false);
   const didAutoLocate = useRef(false);
@@ -106,6 +109,10 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
     [barriers, planner.route],
   );
   const selected = barriers.find((b) => b.id === selectedId) ?? null;
+  const listedBarriers = useMemo(() => {
+    if (!pendingOnly) return barriers;
+    return barriers.filter((b) => b.status_code === "REPORTED");
+  }, [barriers, pendingOnly]);
 
   async function refreshBarriers(lat: number, lng: number) {
     const rows = await getNearbyBarriers(lat, lng, 1000);
@@ -113,6 +120,24 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setBarriers(rows);
     }
   }
+
+  useEffect(() => {
+    if (!session?.user) {
+      setCanModerate(false);
+      return;
+    }
+    let active = true;
+    getMyRoles()
+      .then((roles) => {
+        if (active) setCanModerate(roles.some((r) => r.code === "VOLUNTEER"));
+      })
+      .catch(() => {
+        if (active) setCanModerate(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session?.user]);
 
   useEffect(() => {
     getCategories()
@@ -194,6 +219,29 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
 
   const picking = planner.picking;
   const setPicking = planner.setPicking;
+
+  // Transient toasts (GPS / success) — auto hide; errors stay until next action
+  useEffect(() => {
+    if (!gpsMessage && !actionMessage) return;
+    const t = window.setTimeout(() => {
+      setGpsMessage("");
+      setActionMessage("");
+    }, 3200);
+    return () => window.clearTimeout(t);
+  }, [gpsMessage, actionMessage]);
+
+  // After a route is planned — show the map, hide the planner drawer
+  const lastRouteRef = useRef<typeof planner.route>(null);
+  useEffect(() => {
+    if (listOnly) return;
+    if (planner.route && planner.route !== lastRouteRef.current) {
+      lastRouteRef.current = planner.route;
+      setSheetExpanded(false);
+      setActionMessage("Trasa na mapie — panel możesz otworzyć z dołu.");
+    }
+    if (!planner.route) lastRouteRef.current = null;
+  }, [listOnly, planner.route]);
+
   useEffect(() => {
     if (listOnly) return;
     function onKey(e: KeyboardEvent) {
@@ -493,10 +541,13 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         actionMessage={actionMessage || gpsMessage}
         loading={loading}
         error={error}
-        barriers={barriers}
+        barriers={listedBarriers}
         selectedId={selectedId}
         onSelect={openBarrier}
         session={Boolean(session?.user)}
+        canModerate={canModerate}
+        pendingOnly={pendingOnly}
+        onPendingOnlyChange={setPendingOnly}
         onVerify={onVerify}
         actionBusyId={actionBusyId}
         onPhotoConfirm={onPhotoConfirm}
@@ -819,12 +870,15 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
                   <BarrierListPanel
                     loading={loading}
                     error={error}
-                    barriers={barriers}
+                    barriers={listedBarriers}
                     nearRoute={nearRoute}
                     selectedId={selectedId}
                     onSelect={openBarrier}
                     onLocate={locate}
                     areaHint={`${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`}
+                    canModerate={canModerate}
+                    pendingOnly={pendingOnly}
+                    onPendingOnlyChange={setPendingOnly}
                   />
                 </div>
               ) : null}
@@ -864,6 +918,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
                       setSheet("list");
                     }}
                     session={Boolean(session?.user)}
+                    canModerate={canModerate}
                     onVerify={onVerify}
                     actionBusyId={actionBusyId}
                     onPhotoConfirm={onPhotoConfirm}
@@ -926,6 +981,9 @@ function BarrierListPanel({
   onSelect,
   onLocate,
   areaHint,
+  canModerate,
+  pendingOnly,
+  onPendingOnlyChange,
 }: {
   loading: boolean;
   error: string | null;
@@ -935,12 +993,18 @@ function BarrierListPanel({
   onSelect: (id: string) => void;
   onLocate: () => void;
   areaHint: string;
+  canModerate: boolean;
+  pendingOnly: boolean;
+  onPendingOnlyChange: (v: boolean) => void;
 }) {
   const sorted = useMemo(() => {
     return [...barriers].sort((a, b) => {
       const ar = nearRoute.has(a.id) ? 0 : 1;
       const br = nearRoute.has(b.id) ? 0 : 1;
-      return ar - br;
+      if (ar !== br) return ar - br;
+      const ap = a.status_code === "REPORTED" ? 0 : 1;
+      const bp = b.status_code === "REPORTED" ? 0 : 1;
+      return ap - bp;
     });
   }, [barriers, nearRoute]);
 
@@ -960,6 +1024,18 @@ function BarrierListPanel({
         </Button>
       </div>
       <p className="text-xs text-foreground/75">Środek: {areaHint} · 1 km</p>
+      {canModerate ? (
+        <Button
+          type="button"
+          size="sm"
+          variant={pendingOnly ? "default" : "outline"}
+          className="min-h-11 w-full"
+          aria-pressed={pendingOnly}
+          onClick={() => onPendingOnlyChange(!pendingOnly)}
+        >
+          {pendingOnly ? "Pokaż wszystkie" : "Tylko do weryfikacji"}
+        </Button>
+      ) : null}
       <StatusLine
         loading={loading}
         error={error}
@@ -985,6 +1061,11 @@ function BarrierListPanel({
                 {nearRoute.has(b.id) ? (
                   <span className="ml-2 text-xs font-semibold text-orange-800">
                     na trasie
+                  </span>
+                ) : null}
+                {b.status_code === "REPORTED" ? (
+                  <span className="ml-2 text-xs font-semibold text-amber-800">
+                    do weryfikacji
                   </span>
                 ) : null}
               </span>
@@ -1154,6 +1235,7 @@ function BarrierDetailPanel({
   onRoute,
   onClose,
   session,
+  canModerate,
   onVerify,
   actionBusyId,
   onPhotoConfirm,
@@ -1167,6 +1249,7 @@ function BarrierDetailPanel({
   onRoute: boolean;
   onClose: () => void;
   session: boolean;
+  canModerate: boolean;
   onVerify: (id: string, action: VerificationAction) => void;
   actionBusyId: string | null;
   onPhotoConfirm: (id: string, file: File | null | undefined) => void;
@@ -1185,6 +1268,12 @@ function BarrierDetailPanel({
           </h2>
           <p className="text-sm text-foreground/85">
             {barrier.status_name}
+            {barrier.status_code === "REPORTED" ? (
+              <span className="font-semibold text-amber-800">
+                {" "}
+                · do weryfikacji
+              </span>
+            ) : null}
             {onRoute ? (
               <span className="font-semibold text-orange-800"> · na trasie</span>
             ) : null}
@@ -1206,8 +1295,9 @@ function BarrierDetailPanel({
         {Number(barrier.lat).toFixed(5)}, {Number(barrier.lng).toFixed(5)}
       </p>
 
-      {session ? (
+      {session && canModerate ? (
         <div className="space-y-3 border-t border-border pt-3">
+          <p className="text-sm font-medium text-foreground">Moderacja</p>
           <div className="flex flex-wrap gap-2">
             {(
               [
@@ -1220,6 +1310,7 @@ function BarrierDetailPanel({
                 key={action}
                 type="button"
                 size="sm"
+                className="min-h-11"
                 variant={action === "DENY" ? "outline" : "default"}
                 disabled={actionBusyId === `${barrier.id}:${action}`}
                 onClick={() => onVerify(barrier.id, action)}
@@ -1228,11 +1319,12 @@ function BarrierDetailPanel({
               </Button>
             ))}
           </div>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
             Potwierdź ze zdjęciem
             <input
               type="file"
               accept="image/*"
+              className="text-sm"
               disabled={photoBusyId === barrier.id}
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -1241,10 +1333,10 @@ function BarrierDetailPanel({
               }}
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
             Notatka
             <input
-              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+              className="bb-field"
               value={voiceText}
               onChange={(e) => setVoiceText(e.target.value)}
               placeholder="Tekst z rozpoznania mowy"
@@ -1254,12 +1346,23 @@ function BarrierDetailPanel({
             type="button"
             size="sm"
             variant="secondary"
+            className="min-h-11"
             disabled={voiceBusy}
             onClick={onVoiceNote}
           >
             {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
           </Button>
         </div>
+      ) : null}
+
+      {session && !canModerate ? (
+        <p className="border-t border-border pt-3 text-sm text-foreground/85" role="status">
+          Weryfikacja jest dostępna dla profilu wolontariusza (ustaw w{" "}
+          <Link href="/profil" className="font-medium underline underline-offset-4">
+            profilu
+          </Link>
+          ).
+        </p>
       ) : null}
     </div>
   );
@@ -1280,6 +1383,9 @@ function ListLayout({
   selectedId,
   onSelect,
   session,
+  canModerate,
+  pendingOnly,
+  onPendingOnlyChange,
   onVerify,
   actionBusyId,
   onPhotoConfirm,
@@ -1303,6 +1409,9 @@ function ListLayout({
   selectedId: string | null;
   onSelect: (id: string) => void;
   session: boolean;
+  canModerate: boolean;
+  pendingOnly: boolean;
+  onPendingOnlyChange: (v: boolean) => void;
   onVerify: (id: string, action: VerificationAction) => void;
   actionBusyId: string | null;
   onPhotoConfirm: (id: string, file: File | null | undefined) => void;
@@ -1316,33 +1425,48 @@ function ListLayout({
 }) {
   return (
     <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 py-10">
+      <a
+        href="#bariery-lista"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
+      >
+        Przejdź do listy barier
+      </a>
       <div className="flex items-center justify-between gap-4">
         <Link href="/" className="font-heading text-lg font-semibold">
           BezBarier
         </Link>
-        <div className="flex items-center gap-2">
-          <Link href="/mapa" className="text-sm underline underline-offset-4">
+        <nav className="flex items-center gap-2" aria-label="Nawigacja listy">
+          <Link
+            href="/mapa"
+            className="min-h-11 inline-flex items-center text-sm underline underline-offset-4"
+          >
             Mapa
           </Link>
           {sessionEmail ? (
             <>
               <Link
                 href="/profil"
-                className="text-sm underline underline-offset-4"
+                className="min-h-11 inline-flex items-center text-sm underline underline-offset-4"
               >
                 Profil
               </Link>
-              <Button type="button" size="sm" variant="outline" onClick={onSignOut}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                onClick={onSignOut}
+              >
                 Wyloguj
               </Button>
             </>
           ) : null}
-        </div>
+        </nav>
       </div>
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
         Lista barier
       </h1>
-      <section className="mt-6 space-y-3">
+      <section className="mt-6 space-y-3" aria-label="Filtr obszaru">
         <PlaceField
           label="Obszar"
           value={areaInput}
@@ -1353,37 +1477,56 @@ function ListLayout({
           }}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={locate}>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={locate}
+          >
             Moja lokalizacja
           </Button>
           <Button
             type="button"
             variant="outline"
+            className="min-h-11"
             onClick={() => selectArea(BYDGOSZCZ.lat, BYDGOSZCZ.lng)}
           >
             Centrum Bydgoszczy
           </Button>
+          {canModerate ? (
+            <Button
+              type="button"
+              variant={pendingOnly ? "default" : "outline"}
+              className="min-h-11"
+              aria-pressed={pendingOnly}
+              onClick={() => onPendingOnlyChange(!pendingOnly)}
+            >
+              {pendingOnly ? "Pokaż wszystkie" : "Do weryfikacji"}
+            </Button>
+          ) : null}
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-foreground/75">
           Środek: {center.lat.toFixed(5)}, {center.lng.toFixed(5)}
         </p>
         {actionMessage ? (
-          <p role="status" className="text-sm">
+          <p role="status" className="text-sm text-foreground">
             {actionMessage}
           </p>
         ) : null}
       </section>
-      <section className="mt-8">
+      <section id="bariery-lista" className="mt-8">
         <StatusLine
           loading={loading}
           error={error}
           empty={
             !loading && !error && barriers.length === 0
-              ? "Brak zgłoszonych barier w promieniu 1 km."
+              ? pendingOnly
+                ? "Brak barier do weryfikacji w promieniu 1 km."
+                : "Brak zgłoszonych barier w promieniu 1 km."
               : null
           }
         />
-        <ul className="mt-4 flex flex-col gap-4">
+        <ul className="mt-4 flex flex-col gap-4" aria-label="Bariery w okolicy">
           {barriers.map((b) => (
             <li
               key={b.id}
@@ -1393,17 +1536,20 @@ function ListLayout({
             >
               <button
                 type="button"
-                className="w-full text-left"
+                className="min-h-14 w-full rounded-md py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => onSelect(b.id)}
               >
-                <span className="font-heading text-lg font-semibold">
+                <span className="font-heading text-lg font-semibold text-foreground">
                   {b.category_name} · {b.status_name}
+                  {b.status_code === "REPORTED" ? (
+                    <span className="ml-2 text-sm font-semibold text-amber-800">
+                      do weryfikacji
+                    </span>
+                  ) : null}
                 </span>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {b.description}
-                </p>
+                <p className="mt-1 text-sm text-foreground/85">{b.description}</p>
               </button>
-              {session && selectedId === b.id ? (
+              {session && canModerate && selectedId === b.id ? (
                 <BarrierActions
                   barrier={b}
                   onVerify={onVerify}
@@ -1417,6 +1563,18 @@ function ListLayout({
                   onVoiceNote={() => onVoiceNote(b)}
                   voiceBusy={voiceBusyId === b.id}
                 />
+              ) : null}
+              {session && !canModerate && selectedId === b.id ? (
+                <p className="mt-2 text-sm text-foreground/85" role="status">
+                  Weryfikacja wymaga profilu wolontariusza (
+                  <Link
+                    href="/profil"
+                    className="font-medium underline underline-offset-4"
+                  >
+                    zmień w profilu
+                  </Link>
+                  ).
+                </p>
               ) : null}
             </li>
           ))}
@@ -1448,7 +1606,7 @@ function BarrierActions({
   voiceBusy: boolean;
 }) {
   return (
-    <div className="mt-3 flex flex-col gap-3">
+    <div className="mt-3 flex flex-col gap-3" aria-label="Moderacja bariery">
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -1459,6 +1617,7 @@ function BarrierActions({
         ).map(([action, label]) => (
           <Button
             key={action}
+            className="min-h-11"
             type="button"
             size="sm"
             variant={action === "DENY" ? "outline" : "default"}
@@ -1469,7 +1628,7 @@ function BarrierActions({
           </Button>
         ))}
       </div>
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
         Potwierdź ze zdjęciem
         <input
           type="file"
@@ -1482,10 +1641,10 @@ function BarrierActions({
           }}
         />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
         Notatka
         <input
-          className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+          className="bb-field"
           value={voiceText}
           onChange={(e) => setVoiceText(e.target.value)}
         />
@@ -1494,6 +1653,7 @@ function BarrierActions({
         type="button"
         size="sm"
         variant="secondary"
+        className="min-h-11"
         disabled={voiceBusy}
         onClick={onVoiceNote}
       >

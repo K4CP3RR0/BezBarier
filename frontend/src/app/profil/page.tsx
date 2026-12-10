@@ -19,7 +19,11 @@ export default function ProfilPage() {
   return (
     <Suspense
       fallback={
-        <p className="px-6 py-16 text-sm text-muted-foreground">
+        <p
+          className="px-6 py-16 text-sm text-foreground/85"
+          role="status"
+          aria-busy="true"
+        >
           Sprawdzam sesję…
         </p>
       }
@@ -72,6 +76,12 @@ function ProfilInner() {
 
   return (
     <main className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 py-16">
+      <a
+        href="#profil-form"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
+      >
+        Przejdź do formularza profilu
+      </a>
       <div className="flex items-center justify-between gap-4">
         <Link href="/mapa" className="font-heading text-lg font-semibold">
           BezBarier — mapa
@@ -80,6 +90,7 @@ function ProfilInner() {
           type="button"
           size="sm"
           variant="outline"
+          className="min-h-11"
           onClick={async () => {
             await authClient.signOut();
             router.replace("/logowanie");
@@ -92,13 +103,15 @@ function ProfilInner() {
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
         Profil
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p id="profil-lead" className="mt-2 text-sm text-foreground/85">
         Zalogowano jako {session?.user.email}
       </p>
 
       <form
+        id="profil-form"
         onSubmit={onSave}
         aria-busy={busy}
+        aria-describedby="profil-lead"
         className="mt-8 flex flex-col gap-4"
       >
         <ProfileRoles
@@ -109,7 +122,7 @@ function ProfilInner() {
         />
 
         {mine.length > 0 ? (
-          <p className="text-sm text-muted-foreground" aria-live="polite">
+          <p className="text-sm text-foreground/85" aria-live="polite">
             Aktualna rola główna:{" "}
             {mine
               .filter((r) => r.isPrimary)
@@ -124,7 +137,7 @@ function ProfilInner() {
           </p>
         ) : null}
         {info ? (
-          <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+          <p className="text-sm text-foreground/85" role="status" aria-live="polite">
             {info}
           </p>
         ) : null}

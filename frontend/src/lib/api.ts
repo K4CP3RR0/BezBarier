@@ -145,12 +145,14 @@ export async function getNearbyBarriers(
   lat: number,
   lng: number,
   radiusMeters = 800,
+  statusCode?: string,
 ): Promise<BarrierNearby[]> {
   const q = new URLSearchParams({
     lat: String(lat),
     lng: String(lng),
     radiusMeters: String(radiusMeters),
   });
+  if (statusCode) q.set("statusCode", statusCode);
   return apiFetch<BarrierNearby[]>(`/barriers?${q}`);
 }
 

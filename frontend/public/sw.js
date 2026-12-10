@@ -1,5 +1,5 @@
 /* BezBarier — shell SW only. Never cache Next runtime chunks. */
-const CACHE = "bezbarier-shell-v2";
+const CACHE = "bezbarier-shell-v3";
 const SHELL = [
   "/",
   "/manifest.webmanifest",
