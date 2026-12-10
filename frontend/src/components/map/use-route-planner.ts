@@ -59,6 +59,16 @@ export function useRoutePlanner(position: Point | null) {
     setPicking(null);
   }
 
+  function clearRoute() {
+    setPicking(null);
+    setRoute(null);
+    setError("");
+    setValues({
+      start: { label: "", point: null },
+      end: { label: "", point: null },
+    });
+  }
+
   async function plan() {
     if (busy) return;
     if (!start || !end) {
@@ -102,5 +112,6 @@ export function useRoutePlanner(position: Point | null) {
     plan,
     applyPick,
     useMyLocationAsStart,
+    clearRoute,
   };
 }

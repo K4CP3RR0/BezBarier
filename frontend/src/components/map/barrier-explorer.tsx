@@ -400,19 +400,29 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
 
     setReportBusy(true);
     try {
-      await createBarrier({
+      const created = await createBarrier({
         categoryCode,
         description: description.trim(),
         lat: point.lat,
         lng: point.lng,
         source: "MANUAL",
       });
+      const createdPoint = {
+        lat: Number(created.lat),
+        lng: Number(created.lng),
+      };
       setDescription("");
       setReportFailed(false);
       setReportMessage("Zgłoszenie zapisane.");
       setReportPick(false);
-      await refreshBarriers(center.lat, center.lng);
-      openTab("list");
+      setReportPoint(createdPoint);
+      // Nearby query is around map center — after pan-to-pick that can be far
+      // from the barrier. Recenter + refresh on the new point so the pin shows.
+      selectArea(createdPoint.lat, createdPoint.lng);
+      setMapFocusKey((n) => n + 1);
+      await refreshBarriers(createdPoint.lat, createdPoint.lng);
+      openBarrier(created.id);
+      setActionMessage("Zgłoszenie na mapie.");
     } catch (err) {
       setReportFailed(true);
       setReportMessage(
@@ -965,6 +975,20 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
               <MapPinned className="size-4" aria-hidden />
               Bariery
             </Button>
+            {planner.route ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-11 shrink-0"
+                onClick={() => {
+                  planner.clearRoute();
+                  setActionMessage("Wyczyszczono trasę.");
+                }}
+              >
+                Wyczyść
+              </Button>
+            ) : null}
           </div>
         )}
       </section>

@@ -35,6 +35,7 @@ export function RoutePlannerForm({
     error,
     plan,
     useMyLocationAsStart,
+    clearRoute,
   } = planner;
 
   return (
@@ -167,17 +168,27 @@ export function RoutePlannerForm({
         </div>
       ) : null}
       {route ? (
-        <p
-          className="text-sm font-semibold text-foreground"
-          role="status"
-          aria-live="polite"
-        >
-          {route.distance < 1000
-            ? `${Math.round(route.distance)} m`
-            : `${kilometers.format(route.distance / 1000)} km`}
-          {" · "}około {Math.max(1, Math.round(route.duration / 60))} min
-          pieszo
-        </p>
+        <div className="space-y-2">
+          <p
+            className="text-sm font-semibold text-foreground"
+            role="status"
+            aria-live="polite"
+          >
+            {route.distance < 1000
+              ? `${Math.round(route.distance)} m`
+              : `${kilometers.format(route.distance / 1000)} km`}
+            {" · "}około {Math.max(1, Math.round(route.duration / 60))} min
+            pieszo
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 w-full"
+            onClick={clearRoute}
+          >
+            Wyczyść trasę
+          </Button>
+        </div>
       ) : null}
     </form>
   );
