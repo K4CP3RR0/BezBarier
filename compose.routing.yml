@@ -33,8 +33,10 @@ services:
     profiles: [search]
     shm_size: 1gb
     environment:
+      # Same PBF as OSRM (keep the small extract — do not widen Geofabrik without admin OK)
       PBF_PATH: /data/region.osm.pbf
-      IMPORT_STYLE: full
+      # address = streets + house numbers; much faster than full, enough for demo search
+      IMPORT_STYLE: address
     volumes:
       - ./.routing-data:/data:ro
       - nominatim-data:/var/lib/postgresql/16/main
@@ -42,8 +44,12 @@ services:
       - "127.0.0.1:8080:8080"
     restart: unless-stopped
     networks:
-      - default
-      - app-net
+      default:
+        aliases:
+          - place-search
+      app-net:
+        aliases:
+          - place-search
 
 volumes:
   nominatim-data:

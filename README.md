@@ -128,15 +128,17 @@ barier i dopasowanie do profilu dostępności wymagają dodatkowej logiki.
 
 ### Wyszukiwanie adresów i miejsc
 
-Po pobraniu tego samego wyciągu OSM uruchom import do Nominatim.
+Po pobraniu tego samego wyciągu OSM uruchom import do Nominatim
+(`IMPORT_STYLE=address` — ulice/numery, szybciej niż `full`).
 ```powershell
 docker compose -f compose.routing.yml --profile search up -d place-search
 docker compose -f compose.routing.yml logs -f place-search
 ```
-Pierwszy import może potrwać. Po nim wyszukiwanie działa dla wczytanego
-obszaru. Wolumen `nominatim-data` zachowuje zaimportowaną bazę.
-Frontend na hoście korzysta z `127.0.0.1:8080`. Jeśli działa w kontenerze,
-podłącz go do tej samej sieci i ustaw `PLACE_SEARCH_IN_DOCKER=true`.
+Pierwszy import może potrwać (czekaj na „ready to accept requests”).
+Wolumen `nominatim-data` zachowuje bazę. Test:
+`curl "http://127.0.0.1:8080/search?q=Bydgoszcz&format=jsonv2&limit=1"`.
+Frontend na hoście → `127.0.0.1:8080`. W Dockerze (prod): ta sama sieć
+`bezbarier_app-net` + `PLACE_SEARCH_IN_DOCKER=true` na kontenerze frontu.
 
 ## Stan projektu
 

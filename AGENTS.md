@@ -59,7 +59,7 @@
 
 - [ ] PWA: manifest, ikony, service worker / install prompt — **mobilka first**
 - [ ] WCAG pass na kluczowych ekranach (`/logowanie`, `/mapa`, lista barier, `/profil`, onboarding)
-- [ ] Nominatim / szukanie miejsc na prod (`place-search`, opcjonalnie)
+- [ ] Nominatim / szukanie miejsc na prod (`place-search` + `PLACE_SEARCH_IN_DOCKER=true` na froncie)
 - [ ] Trasa vs bariery (ostrzeżenie / omijanie — nie sam surowy OSRM)
 - [ ] Role / moderacja barier pod demo
 - [ ] UX mapy na mobile (stany ładowania, błędy, gesty)
@@ -113,10 +113,12 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 - Główny Compose app **nie jest w git** — żyje tylko na serwerze; `compose.routing.yml` **jest w git**
 - Host `.env`: m.in. `DB_*`, `DATABASE_*`, `BETTER_AUTH_*`, `CORS_*`, `RESEND_API_KEY`, `RESEND_FROM`
 - Kontener backendu musi dostać `DATABASE_*` (nie wystarczy sam `DATABASE_URL` przy obecnym kodzie)
-- Frontend: `WALKING_ROUTER_IN_DOCKER=true` (host `walking-router`)
+- Frontend: `WALKING_ROUTER_IN_DOCKER=true` (host `walking-router`), `PLACE_SEARCH_IN_DOCKER=true` (host `place-search`)
 - `walking-router` musi być na `bezbarier_app-net` z aliasem `walking-router` (patrz `compose.routing.yml` → `networks.app-net`); inaczej front ma `bad address` / 503 tras
+- `place-search` (Nominatim): ten sam PBF co OSRM w `.routing-data/region.osm.pbf`; pierwszy start = import (log: ready to accept requests). Potem wolumen `nominatim-data` trzyma bazę
 - Restart bez pusha: `cd /opt/bezbarier && docker compose up -d --force-recreate backend`
 - Routing: `docker compose -f compose.routing.yml up -d walking-router`
+- Szukanie: `docker compose -f compose.routing.yml --profile search up -d place-search`
 - Deploy CI: push/merge do `master` → GHCR → self-hosted pull; po `up --remove-orphans` workflow **ponownie** startuje `walking-router` (inaczej orphan go kasuje)
 - Lokalny serwis `db` w compose prod jest zbędny, jeśli używacie zewnętrznego `192.168.2.205`
 
