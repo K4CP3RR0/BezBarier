@@ -1,15 +1,18 @@
 "use client";
 
 import { PlaceField } from "@/components/map/place-field";
-import { parsePoint, type Point } from "@/lib/walking-route";
-import { RoutePlanner } from "@/components/map/route-planner";
+import { BarriersMapDynamic } from "@/components/map/barriers-map-dynamic";
+import { RoutePlannerForm } from "@/components/map/route-planner-form";
+import { useRoutePlanner } from "@/components/map/use-route-planner";
 import { StatusLine } from "@/components/ui/status-line";
 import { RequireAuth } from "@/require-auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
+import { barriersNearRoute } from "@/lib/route-proximity";
+import { parsePoint, type Point } from "@/lib/walking-route";
 import {
   createBarrier,
   createVerification,
@@ -21,6 +24,22 @@ import {
   type BarrierNearby,
   type VerificationAction,
 } from "@/lib/api";
+import { MapSearchBar } from "@/components/map/map-search-bar";
+import {
+  ChevronUp,
+  LocateFixed,
+  List,
+  MapPinned,
+  Navigation,
+  Plus,
+  UserRound,
+  X,
+} from "lucide-react";
+
+type SheetTab = "route" | "list" | "report";
+type SheetMode = SheetTab | "detail";
+
+const BYDGOSZCZ = { lat: 53.1235, lng: 18.0084 };
 
 export function BarrierExplorer({ listOnly = false }: { listOnly?: boolean }) {
   return (
@@ -47,17 +66,17 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const { data: session } = authClient.useSession();
   const [barriers, setBarriers] = useState<BarrierNearby[]>([]);
   const [categories, setCategories] = useState<BarrierCategory[]>([]);
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
-    null,
-  );
+  const [coords, setCoords] = useState<Point | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [center, setCenter] = useState({ lat: 53.1235, lng: 18.0084 });
+  const [center, setCenter] = useState(BYDGOSZCZ);
   const currentArea = useRef(center);
   const [areaInput, setAreaInput] = useState("");
   const [reportInput, setReportInput] = useState("");
   const [reportPoint, setReportPoint] = useState<Point | null>(null);
+  const [reportPick, setReportPick] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
+  const [gpsMessage, setGpsMessage] = useState("");
 
   const [categoryCode, setCategoryCode] = useState("");
   const [description, setDescription] = useState("");
@@ -72,11 +91,27 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
     {},
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetMode>("route");
+  /** Yanosik-style: map first, panel collapsed until needed */
+  const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [mapFocusKey, setMapFocusKey] = useState(0);
+  const sheetDrag = useRef<{ y: number; expanded: boolean } | null>(null);
+  const sheetDragMoved = useRef(false);
+  const didAutoLocate = useRef(false);
+  const mapViewRef = useRef<Point>(BYDGOSZCZ);
+
+  const planner = useRoutePlanner(coords);
+  const nearRoute = useMemo(
+    () => barriersNearRoute(barriers, planner.route, 45),
+    [barriers, planner.route],
+  );
+  const selected = barriers.find((b) => b.id === selectedId) ?? null;
 
   async function refreshBarriers(lat: number, lng: number) {
     const rows = await getNearbyBarriers(lat, lng, 1000);
-    if (currentArea.current.lat === lat && currentArea.current.lng === lng)
+    if (currentArea.current.lat === lat && currentArea.current.lng === lng) {
       setBarriers(rows);
+    }
   }
 
   useEffect(() => {
@@ -91,6 +126,53 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       });
   }, []);
 
+  // One-shot GPS on map enter (skip list-only)
+  useEffect(() => {
+    if (listOnly || didAutoLocate.current) return;
+    didAutoLocate.current = true;
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      ({ coords: position }) => {
+        const point = {
+          lat: position.latitude,
+          lng: position.longitude,
+        };
+        setCoords(point);
+        setError(null);
+        setLoading(true);
+        currentArea.current = point;
+        setCenter(point);
+        setMapFocusKey((n) => n + 1);
+        setGpsMessage("Ustawiono Twoją lokalizację.");
+      },
+      () => {
+        /* keep Bydgoszcz default — user can tap GPS FAB */
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }, [listOnly]);
+
+  function onSheetPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
+    sheetDragMoved.current = false;
+    sheetDrag.current = { y: e.clientY, expanded: sheetExpanded };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function onSheetPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    const drag = sheetDrag.current;
+    if (!drag) return;
+    if (Math.abs(e.clientY - drag.y) > 12) sheetDragMoved.current = true;
+  }
+
+  function onSheetPointerUp(e: React.PointerEvent<HTMLButtonElement>) {
+    const drag = sheetDrag.current;
+    sheetDrag.current = null;
+    if (!drag) return;
+    const dy = e.clientY - drag.y;
+    if (dy < -48) setSheetExpanded(true);
+    else if (dy > 48) setSheetExpanded(false);
+  }
+
   useEffect(() => {
     let active = true;
     getNearbyBarriers(center.lat, center.lng, 1000)
@@ -98,8 +180,9 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         if (active) setBarriers(rows);
       })
       .catch(() => {
-        if (active)
+        if (active) {
           setError("Nie udało się pobrać barier. Wybierz obszar ponownie.");
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -109,6 +192,26 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
     };
   }, [center]);
 
+  const picking = planner.picking;
+  const setPicking = planner.setPicking;
+  useEffect(() => {
+    if (listOnly) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (picking) {
+        setPicking(null);
+        return;
+      }
+      if (reportPick) {
+        setReportPick(false);
+        return;
+      }
+      if (sheetExpanded) setSheetExpanded(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listOnly, picking, setPicking, reportPick, sheetExpanded]);
+
   function selectArea(lat: number, lng: number) {
     setError(null);
     setLoading(true);
@@ -116,28 +219,114 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
     setCenter(currentArea.current);
   }
 
+  function centerOn(point: Point, message: string) {
+    setCoords(point);
+    selectArea(point.lat, point.lng);
+    setMapFocusKey((n) => n + 1);
+    setGpsMessage(message);
+  }
+
   function locate() {
-    setActionMessage("Ustalam lokalizację…");
+    setGpsMessage("Ustalam lokalizację…");
+    setActionMessage("");
+    setSheetExpanded(false);
+    // Already have a fix — snap camera immediately, then refresh GPS
+    if (coords) {
+      setMapFocusKey((n) => n + 1);
+    }
     if (!navigator.geolocation) {
-      setActionMessage(
-        "Geolokalizacja niedostępna. Wpisz współrzędne albo wybierz centrum Bydgoszczy.",
+      setGpsMessage(
+        "Geolokalizacja niedostępna. Użyj centrum miasta albo współrzędnych.",
       );
       return;
     }
     navigator.geolocation.getCurrentPosition(
       ({ coords: position }) => {
-        const { latitude: lat, longitude: lng } = position;
-        setCoords({ lat, lng });
-        selectArea(lat, lng);
-        setActionMessage("Ustawiono Twoją lokalizację.");
-      },
-      () => {
-        setActionMessage(
-          "Nie udało się ustalić lokalizacji. Wpisz współrzędne albo wybierz centrum Bydgoszczy.",
+        centerOn(
+          { lat: position.latitude, lng: position.longitude },
+          "Wycentrowano na Twojej lokalizacji.",
         );
       },
-      { timeout: 10000 },
+      () => {
+        if (coords) {
+          setMapFocusKey((n) => n + 1);
+          setGpsMessage("Wycentrowano na ostatniej znanej pozycji.");
+        } else {
+          setGpsMessage(
+            "Nie udało się ustalić lokalizacji. Sprawdź uprawnienia GPS.",
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 12000 },
     );
+  }
+
+  function openBarrier(id: string) {
+    setSelectedId(id);
+    setSheet("detail");
+    setSheetExpanded(true);
+    setReportPick(false);
+  }
+
+  function openTab(tab: SheetTab) {
+    setSheet(tab);
+    setSheetExpanded(true);
+    setSelectedId(null);
+    if (tab !== "report") setReportPick(false);
+    if (tab !== "route") planner.setPicking(null);
+  }
+
+  function beginRoutePick(endpoint: "start" | "end") {
+    setReportPick(false);
+    setSelectedId(null);
+    setSheet("route");
+    setSheetExpanded(false);
+    planner.setPicking(endpoint);
+    setGpsMessage("");
+    setActionMessage("");
+  }
+
+  function beginReportPick() {
+    planner.setPicking(null);
+    setSelectedId(null);
+    setSheet("report");
+    setSheetExpanded(false);
+    setReportPick(true);
+    setGpsMessage("");
+    setActionMessage("");
+  }
+
+  function cancelPick() {
+    planner.setPicking(null);
+    setReportPick(false);
+  }
+
+  function confirmMapCenter() {
+    const point = mapViewRef.current;
+    applyPickedPoint(point);
+  }
+
+  function applyPickedPoint(point: Point) {
+    if (planner.picking) {
+      const which = planner.picking;
+      planner.applyPick(point);
+      setSheet("route");
+      setSheetExpanded(true);
+      setActionMessage(
+        which === "start"
+          ? "Start ustawiony — możesz wskazać cel."
+          : "Cel ustawiony.",
+      );
+      return;
+    }
+    if (reportPick) {
+      setReportPoint(point);
+      setReportInput(`${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}`);
+      setReportPick(false);
+      setSheet("report");
+      setSheetExpanded(true);
+      setActionMessage("Lokalizacja zgłoszenia ustawiona.");
+    }
   }
 
   async function onReport(e: React.FormEvent) {
@@ -149,10 +338,10 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setReportMessage("Zaloguj się, żeby zgłosić barierę.");
       return;
     }
-    const point = reportInput ? reportPoint : coords;
+    const point = reportPoint ?? (reportInput ? parsePoint(reportInput) : null) ?? coords;
     if (!point) {
       setReportFailed(true);
-      setReportMessage("Podaj prawidłowe współrzędne miejsca zgłoszenia.");
+      setReportMessage("Wskaż miejsce na mapie albo podaj współrzędne.");
       return;
     }
     if (!categoryCode || description.trim().length < 3) {
@@ -173,7 +362,9 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setDescription("");
       setReportFailed(false);
       setReportMessage("Zgłoszenie zapisane.");
+      setReportPick(false);
       await refreshBarriers(center.lat, center.lng);
+      openTab("list");
     } catch (err) {
       setReportFailed(true);
       setReportMessage(
@@ -189,7 +380,6 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setError("Zaloguj się, żeby weryfikować bariery.");
       return;
     }
-
     setActionBusyId(`${barrierId}:${action}`);
     setError(null);
     try {
@@ -222,6 +412,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         note: "Potwierdzenie ze zdjęciem",
       });
       await refreshBarriers(center.lat, center.lng);
+      setActionMessage("Potwierdzono ze zdjęciem.");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Upload/potwierdzenie nieudane",
@@ -240,7 +431,6 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setError("Wpisz treść notatki głosowej (transkrypcja).");
       return;
     }
-
     setVoiceBusyId(barrierId);
     setError(null);
     try {
@@ -260,66 +450,901 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
     }
   }
 
+  function handleMapPick(point: Point) {
+    if (planner.picking || reportPick) {
+      applyPickedPoint(point);
+      return;
+    }
+    // Tap map → hide panel (Yanosik / Maps)
+    setSheetExpanded(false);
+    if (sheet === "detail") {
+      setSelectedId(null);
+      setSheet("list");
+    }
+  }
+
+  const isPicking = Boolean(planner.picking) || reportPick;
+  const pickTitle = planner.picking
+    ? planner.picking === "start"
+      ? "Ustaw start trasy"
+      : "Ustaw cel trasy"
+    : "Ustaw miejsce zgłoszenia";
+  const pickHint =
+    "Przesuń mapę tak, by krzyżyk trafił w punkt — albo stuknij mapę.";
+
+  const statusBanner =
+    isPicking
+      ? null
+      : gpsMessage || actionMessage || error;
+
+  if (listOnly) {
+    return (
+      <ListLayout
+        sessionEmail={session?.user?.email}
+        onSignOut={async () => {
+          await authClient.signOut();
+          router.replace("/logowanie");
+        }}
+        areaInput={areaInput}
+        setAreaInput={setAreaInput}
+        selectArea={selectArea}
+        locate={locate}
+        center={center}
+        actionMessage={actionMessage || gpsMessage}
+        loading={loading}
+        error={error}
+        barriers={barriers}
+        selectedId={selectedId}
+        onSelect={openBarrier}
+        session={Boolean(session?.user)}
+        onVerify={onVerify}
+        actionBusyId={actionBusyId}
+        onPhotoConfirm={onPhotoConfirm}
+        photoBusyId={photoBusyId}
+        voiceTextById={voiceTextById}
+        setVoiceTextById={setVoiceTextById}
+        onVoiceNote={onVoiceNote}
+        voiceBusyId={voiceBusyId}
+      />
+    );
+  }
+
+  const mapLat = coords?.lat ?? center.lat;
+  const mapLng = coords?.lng ?? center.lng;
+
+  const peekLabel = planner.route
+    ? `Trasa · ${
+        planner.route.distance < 1000
+          ? `${Math.round(planner.route.distance)} m`
+          : `${(planner.route.distance / 1000).toFixed(1)} km`
+      }${nearRoute.size ? ` · ${nearRoute.size} na drodze` : ""}`
+    : loading
+      ? "Ładuję bariery…"
+      : `${barriers.length} barier w okolicy`;
+
   return (
-    <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 py-10">
+    <div className="relative h-dvh w-full overflow-hidden bg-muted">
       <a
-        href="#lista-barier"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:underline"
+        href="#map-sheet"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
       >
-        Przejdź do listy barier
+        Przejdź do panelu mapy
       </a>
-      <div className="flex items-center justify-between gap-4">
-        <Link href="/" className="font-heading text-lg font-semibold">
+      <a
+        href="#map-search"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-14 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
+      >
+        Przejdź do wyszukiwania
+      </a>
+
+      <div
+        className="absolute inset-0 z-0"
+        role="region"
+        aria-label="Mapa barier i trasy pieszej"
+      >
+        <BarriersMapDynamic
+          lat={mapLat}
+          lng={mapLng}
+          hasPosition={coords !== null}
+          barriers={barriers}
+          onSelect={openBarrier}
+          start={planner.start}
+          end={planner.end}
+          route={planner.route}
+          highlightIds={nearRoute}
+          selectedId={selectedId}
+          focusKey={mapFocusKey}
+          className="h-full w-full rounded-none border-0"
+          pickActive={isPicking}
+          onViewChange={(point) => {
+            mapViewRef.current = point;
+          }}
+          onPick={handleMapPick}
+        />
+      </div>
+
+      {isPicking ? (
+        <div
+          className="pointer-events-none absolute inset-0 z-[15] flex items-center justify-center"
+          aria-hidden
+        >
+          <span className="bb-map-crosshair" />
+        </div>
+      ) : null}
+
+      {/* Dim map when sheet open — tap to dismiss */}
+      {sheetExpanded ? (
+        <button
+          type="button"
+          className="absolute inset-0 z-10 bg-black/25 focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Zamknij panel i wróć do mapy"
+          onClick={() => setSheetExpanded(false)}
+        />
+      ) : null}
+
+      {/* Top: search + profile (Maps / Yanosik) */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <Link
+          href="/"
+          className="pointer-events-auto mt-1 hidden min-h-11 items-center rounded-full border border-border/80 bg-background px-3 py-2 font-heading text-sm font-semibold text-foreground shadow-md focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
+        >
           BezBarier — strona główna
         </Link>
+        <div id="map-search" className="pointer-events-auto min-w-0 flex-1">
+          <MapSearchBar
+            onFocus={() => setSheetExpanded(false)}
+            onSelect={(place) => {
+              selectArea(place.lat, place.lng);
+              setSheetExpanded(false);
+              setGpsMessage(`Przesunięto mapę: ${place.label}`);
+            }}
+          />
+        </div>
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 pt-0.5">
+          <Link
+            href="/bariery"
+            className="inline-flex size-11 items-center justify-center rounded-full border border-border/80 bg-background text-foreground shadow-md focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Otwórz listę barier bez mapy"
+          >
+            <List className="size-5" aria-hidden />
+          </Link>
+          <Link
+            href="/profil"
+            className="inline-flex size-11 items-center justify-center rounded-full border border-border/80 bg-background text-foreground shadow-md focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Profil użytkownika"
+          >
+            <UserRound className="size-5" aria-hidden />
+          </Link>
+        </div>
+      </header>
+
+      {/* FABs — above collapsed peek; during pick only GPS (center under crosshair) */}
+      <div
+        className={`absolute right-3 z-20 flex flex-col gap-2 transition-[bottom] ${
+          isPicking
+            ? "bottom-36"
+            : sheetExpanded
+              ? "bottom-[min(52vh,28rem)]"
+              : "bottom-24"
+        }`}
+        role="toolbar"
+        aria-label="Szybkie akcje mapy"
+      >
+        <Button
+          type="button"
+          size="icon-lg"
+          variant="secondary"
+          className="rounded-full border border-border shadow-lg"
+          onClick={locate}
+          aria-label="Wycentruj mapę na mojej lokalizacji"
+        >
+          <LocateFixed className="size-5" aria-hidden />
+        </Button>
+        {!isPicking ? (
+          <Button
+            type="button"
+            size="icon-lg"
+            className="rounded-full shadow-lg"
+            onClick={beginReportPick}
+            aria-label="Zgłoś barierę — wskaż miejsce na mapie"
+          >
+            <Plus className="size-6" aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+
+      {statusBanner ? (
+        <p
+          role={error && statusBanner === error ? "alert" : "status"}
+          aria-live={error && statusBanner === error ? "assertive" : "polite"}
+          className="pointer-events-none absolute inset-x-3 top-[4.75rem] z-20 rounded-full border border-border bg-background px-3 py-2 text-center text-xs font-medium text-foreground shadow-md sm:top-20 sm:text-sm"
+        >
+          {statusBanner}
+        </p>
+      ) : null}
+
+      {planner.route && nearRoute.size > 0 && !sheetExpanded && !isPicking ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute inset-x-3 top-[7.25rem] z-20 rounded-full bg-orange-800 px-3 py-2 text-center text-xs font-medium text-white shadow-md sm:text-sm"
+        >
+          Na trasie: {nearRoute.size}{" "}
+          {nearRoute.size === 1 ? "bariera" : "barier"} — otwórz panel Bariery
+        </p>
+      ) : null}
+
+      {isPicking ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="map-pick-title"
+          aria-describedby="map-pick-hint"
+          className="absolute inset-x-0 bottom-0 z-40 border-t border-border bg-background px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,0.18)]"
+        >
+          <p
+            id="map-pick-title"
+            className="font-heading text-base font-semibold text-foreground"
+          >
+            {pickTitle}
+          </p>
+          <p id="map-pick-hint" className="mt-1 text-sm text-foreground/85">
+            {pickHint}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-12 flex-1"
+              onClick={cancelPick}
+            >
+              Anuluj
+            </Button>
+            <Button
+              type="button"
+              className="min-h-12 flex-1"
+              onClick={confirmMapCenter}
+            >
+              Tu jest punkt
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Bottom sheet */}
+      <section
+        id="map-sheet"
+        tabIndex={-1}
+        aria-label="Panel mapy"
+        aria-expanded={sheetExpanded}
+        aria-hidden={isPicking || undefined}
+        className={`absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-2xl border border-border border-b-0 bg-background shadow-[0_-8px_30px_rgba(0,0,0,0.18)] transition-[max-height,transform,opacity] duration-200 ${
+          isPicking
+            ? "pointer-events-none max-h-0 translate-y-full opacity-0"
+            : sheetExpanded
+              ? "max-h-[78dvh]"
+              : "max-h-[5.5rem]"
+        }`}
+      >
+        <button
+          type="button"
+          className="flex min-h-11 w-full touch-none flex-col items-center px-4 pt-2 pb-1 focus-visible:bg-muted focus-visible:outline-none"
+          onClick={() => {
+            if (sheetDragMoved.current) return;
+            setSheetExpanded((v) => !v);
+          }}
+          onPointerDown={onSheetPointerDown}
+          onPointerMove={onSheetPointerMove}
+          onPointerUp={onSheetPointerUp}
+          onPointerCancel={() => {
+            sheetDrag.current = null;
+          }}
+          aria-expanded={sheetExpanded}
+          aria-controls="map-sheet-panel"
+        >
+          <span
+            className="mb-2 h-1.5 w-10 rounded-full bg-foreground/35"
+            aria-hidden
+          />
+          {!sheetExpanded ? (
+            <span className="flex w-full items-center justify-between gap-2 pb-2 text-left text-sm text-foreground">
+              <span className="min-w-0 truncate font-medium">{peekLabel}</span>
+              <ChevronUp className="size-5 shrink-0" aria-hidden />
+            </span>
+          ) : (
+            <span className="sr-only">
+              Zwiń panel — Escape, przeciągnij w dół albo kliknij mapę
+            </span>
+          )}
+        </button>
+
+        {sheetExpanded ? (
+          <>
+            <div
+              className="flex gap-1 border-b border-border px-2 pb-2"
+              role="tablist"
+              aria-label="Sekcje panelu mapy"
+            >
+              {(
+                [
+                  ["route", "Trasa", Navigation, "map-panel-route"],
+                  ["list", "Bariery", MapPinned, "map-panel-list"],
+                  ["report", "Zgłoś", Plus, "map-panel-report"],
+                ] as const
+              ).map(([id, label, Icon, panelId]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`map-tab-${id}`}
+                  aria-controls={panelId}
+                  aria-selected={
+                    sheet === id || (sheet === "detail" && id === "list")
+                  }
+                  className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring ${
+                    sheet === id || (sheet === "detail" && id === "list")
+                      ? "bg-primary text-primary-foreground"
+                      : "text-foreground hover:bg-muted"
+                  }`}
+                  onClick={() => openTab(id)}
+                >
+                  <Icon className="size-4" aria-hidden />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              id="map-sheet-panel"
+              role="tabpanel"
+              aria-labelledby={
+                sheet === "detail"
+                  ? "map-tab-list"
+                  : `map-tab-${sheet === "route" || sheet === "list" || sheet === "report" ? sheet : "list"}`
+              }
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            >
+              {sheet === "route" ? (
+                <div id="map-panel-route">
+                  <RoutePlannerForm
+                    planner={planner}
+                    hasPosition={coords !== null}
+                    onPickOnMap={beginRoutePick}
+                  />
+                </div>
+              ) : null}
+
+              {sheet === "list" ? (
+                <div id="map-panel-list">
+                  <BarrierListPanel
+                    loading={loading}
+                    error={error}
+                    barriers={barriers}
+                    nearRoute={nearRoute}
+                    selectedId={selectedId}
+                    onSelect={openBarrier}
+                    onLocate={locate}
+                    areaHint={`${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`}
+                  />
+                </div>
+              ) : null}
+
+              {sheet === "report" ? (
+                <div id="map-panel-report">
+                  <ReportPanel
+                    session={Boolean(session?.user)}
+                    categories={categories}
+                    categoryCode={categoryCode}
+                    setCategoryCode={setCategoryCode}
+                    description={description}
+                    setDescription={setDescription}
+                    reportInput={reportInput}
+                    setReportInput={setReportInput}
+                    setReportPoint={setReportPoint}
+                    reportPick={reportPick}
+                    onBeginPick={beginReportPick}
+                    onCancelPick={cancelPick}
+                    reportBusy={reportBusy}
+                    reportMessage={reportMessage}
+                    reportFailed={reportFailed}
+                    onReport={onReport}
+                    plannerPicking={Boolean(planner.picking)}
+                  />
+                </div>
+              ) : null}
+
+              {sheet === "detail" && selected ? (
+                <div id="map-panel-list">
+                  <BarrierDetailPanel
+                    barrier={selected}
+                    onRoute={nearRoute.has(selected.id)}
+                    onClose={() => {
+                      setSelectedId(null);
+                      setSheetExpanded(false);
+                      setSheet("list");
+                    }}
+                    session={Boolean(session?.user)}
+                    onVerify={onVerify}
+                    actionBusyId={actionBusyId}
+                    onPhotoConfirm={onPhotoConfirm}
+                    photoBusyId={photoBusyId}
+                    voiceText={voiceTextById[selected.id] ?? ""}
+                    setVoiceText={(value) =>
+                      setVoiceTextById((prev) => ({
+                        ...prev,
+                        [selected.id]: value,
+                      }))
+                    }
+                    onVoiceNote={() => onVoiceNote(selected)}
+                    voiceBusy={voiceBusyId === selected.id}
+                  />
+                </div>
+              ) : null}
+
+              {sheet === "detail" && !selected ? (
+                <p className="text-sm text-foreground" role="status">
+                  Wybierz barierę na mapie lub z listy.
+                </p>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <div className="flex gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="min-h-11 flex-1"
+              onClick={() => openTab("route")}
+            >
+              <Navigation className="size-4" aria-hidden />
+              Trasa
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="min-h-11 flex-1"
+              onClick={() => openTab("list")}
+            >
+              <MapPinned className="size-4" aria-hidden />
+              Bariery
+            </Button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function BarrierListPanel({
+  loading,
+  error,
+  barriers,
+  nearRoute,
+  selectedId,
+  onSelect,
+  onLocate,
+  areaHint,
+}: {
+  loading: boolean;
+  error: string | null;
+  barriers: BarrierNearby[];
+  nearRoute: Set<string>;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onLocate: () => void;
+  areaHint: string;
+}) {
+  const sorted = useMemo(() => {
+    return [...barriers].sort((a, b) => {
+      const ar = nearRoute.has(a.id) ? 0 : 1;
+      const br = nearRoute.has(b.id) ? 0 : 1;
+      return ar - br;
+    });
+  }, [barriers, nearRoute]);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-heading text-lg font-semibold">W okolicy</h2>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="min-h-11"
+          onClick={onLocate}
+          aria-label="Wycentruj mapę na mojej lokalizacji GPS"
+        >
+          GPS
+        </Button>
+      </div>
+      <p className="text-xs text-foreground/75">Środek: {areaHint} · 1 km</p>
+      <StatusLine
+        loading={loading}
+        error={error}
+        empty={
+          !loading && !error && barriers.length === 0
+            ? "Brak zgłoszonych barier w promieniu 1 km."
+            : null
+        }
+      />
+      <ul className="divide-y divide-border" aria-label="Bariery na mapie">
+        {sorted.map((b) => (
+          <li key={b.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(b.id)}
+              aria-current={selectedId === b.id ? "true" : undefined}
+              className={`flex min-h-14 w-full flex-col items-start gap-0.5 rounded-md px-1 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                selectedId === b.id ? "bg-secondary/50" : ""
+              }`}
+            >
+              <span className="font-medium text-foreground">
+                {b.category_name}
+                {nearRoute.has(b.id) ? (
+                  <span className="ml-2 text-xs font-semibold text-orange-800">
+                    na trasie
+                  </span>
+                ) : null}
+              </span>
+              <span className="line-clamp-2 text-sm text-foreground/85">
+                {b.description}
+              </span>
+              <span className="text-xs text-foreground/80">{b.status_name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ReportPanel({
+  session,
+  categories,
+  categoryCode,
+  setCategoryCode,
+  description,
+  setDescription,
+  reportInput,
+  setReportInput,
+  setReportPoint,
+  reportPick,
+  onBeginPick,
+  onCancelPick,
+  reportBusy,
+  reportMessage,
+  reportFailed,
+  onReport,
+  plannerPicking,
+}: {
+  session: boolean;
+  categories: BarrierCategory[];
+  categoryCode: string;
+  setCategoryCode: (v: string) => void;
+  description: string;
+  setDescription: (v: string) => void;
+  reportInput: string;
+  setReportInput: (v: string) => void;
+  setReportPoint: (p: Point | null) => void;
+  reportPick: boolean;
+  onBeginPick: () => void;
+  onCancelPick: () => void;
+  reportBusy: boolean;
+  reportMessage: string | null;
+  reportFailed: boolean;
+  onReport: (e: React.FormEvent) => void;
+  plannerPicking: boolean;
+}) {
+  if (!session) {
+    return (
+      <p className="text-sm text-foreground">
+        <Link
+          href="/logowanie"
+          className="font-medium underline underline-offset-4"
+        >
+          Zaloguj się
+        </Link>
+        , aby wysłać zgłoszenie.
+      </p>
+    );
+  }
+
+  const hasPoint = Boolean(parsePoint(reportInput));
+
+  return (
+    <form onSubmit={onReport} aria-busy={reportBusy} className="space-y-3">
+      <h2 className="font-heading text-lg font-semibold">Zgłoś barierę</h2>
+      <div className="rounded-xl border border-border bg-muted/30 p-3">
+        <p className="text-sm font-semibold text-foreground">Lokalizacja</p>
+        <p className="mt-1 text-sm text-foreground/85">
+          {hasPoint
+            ? reportInput
+            : "Ustaw punkt na mapie (krzyżyk + „Tu jest punkt”)."}
+        </p>
+        <Button
+          type="button"
+          className="mt-3 min-h-11 w-full"
+          variant={reportPick ? "default" : "secondary"}
+          disabled={plannerPicking}
+          aria-pressed={reportPick}
+          onClick={() => (reportPick ? onCancelPick() : onBeginPick())}
+        >
+          <MapPinned className="size-4" aria-hidden />
+          {reportPick ? "Anuluj wskazywanie" : "Wskaż na mapie"}
+        </Button>
+      </div>
+      <details className="rounded-lg border border-border/80 px-3 py-2">
+        <summary className="cursor-pointer text-sm font-medium text-foreground">
+          Wpisz adres lub współrzędne
+        </summary>
+        <div className="mt-3">
+          <PlaceField
+            label="Lokalizacja"
+            value={reportInput}
+            onChange={(value) => {
+              setReportInput(value);
+              setReportPoint(parsePoint(value));
+            }}
+            onSelect={(place) => {
+              setReportInput(place.label);
+              setReportPoint(place);
+              onCancelPick();
+            }}
+          />
+        </div>
+      </details>
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Kategoria
+        <select
+          className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
+          value={categoryCode}
+          onChange={(e) => setCategoryCode(e.target.value)}
+          required
+        >
+          {categories.length === 0 ? (
+            <option value="">Brak kategorii</option>
+          ) : (
+            categories.map((c) => (
+              <option key={c.id} value={c.code}>
+                {c.name}
+              </option>
+            ))
+          )}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Opis
+        <textarea
+          className="min-h-24 rounded-md border border-input bg-background px-3 py-2 text-base"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          minLength={3}
+          required
+          placeholder="Np. schody bez podjazdu przy wejściu"
+        />
+      </label>
+      {reportMessage ? (
+        <p
+          className={
+            reportFailed
+              ? "text-sm text-destructive"
+              : "text-sm text-muted-foreground"
+          }
+          role={reportFailed ? "alert" : "status"}
+        >
+          {reportMessage}
+        </p>
+      ) : null}
+      <Button
+        type="submit"
+        size="lg"
+        className="w-full"
+        disabled={reportBusy || categories.length === 0}
+      >
+        {reportBusy ? "Wysyłanie…" : "Wyślij zgłoszenie"}
+      </Button>
+    </form>
+  );
+}
+
+function BarrierDetailPanel({
+  barrier,
+  onRoute,
+  onClose,
+  session,
+  onVerify,
+  actionBusyId,
+  onPhotoConfirm,
+  photoBusyId,
+  voiceText,
+  setVoiceText,
+  onVoiceNote,
+  voiceBusy,
+}: {
+  barrier: BarrierNearby;
+  onRoute: boolean;
+  onClose: () => void;
+  session: boolean;
+  onVerify: (id: string, action: VerificationAction) => void;
+  actionBusyId: string | null;
+  onPhotoConfirm: (id: string, file: File | null | undefined) => void;
+  photoBusyId: string | null;
+  voiceText: string;
+  setVoiceText: (v: string) => void;
+  onVoiceNote: () => void;
+  voiceBusy: boolean;
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="font-heading text-lg font-semibold">
+            {barrier.category_name}
+          </h2>
+          <p className="text-sm text-foreground/85">
+            {barrier.status_name}
+            {onRoute ? (
+              <span className="font-semibold text-orange-800"> · na trasie</span>
+            ) : null}
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-11"
+          onClick={onClose}
+          aria-label="Zamknij szczegóły"
+        >
+          <X className="size-5" aria-hidden />
+        </Button>
+      </div>
+      <p className="text-sm text-foreground">{barrier.description}</p>
+      <p className="text-xs text-foreground/75">
+        {Number(barrier.lat).toFixed(5)}, {Number(barrier.lng).toFixed(5)}
+      </p>
+
+      {session ? (
+        <div className="space-y-3 border-t border-border pt-3">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["CONFIRM", "Potwierdź"],
+                ["DENY", "Odrzuć"],
+                ["RESOLVED", "Usunięta"],
+              ] as const
+            ).map(([action, label]) => (
+              <Button
+                key={action}
+                type="button"
+                size="sm"
+                variant={action === "DENY" ? "outline" : "default"}
+                disabled={actionBusyId === `${barrier.id}:${action}`}
+                onClick={() => onVerify(barrier.id, action)}
+              >
+                {actionBusyId === `${barrier.id}:${action}` ? "…" : label}
+              </Button>
+            ))}
+          </div>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Potwierdź ze zdjęciem
+            <input
+              type="file"
+              accept="image/*"
+              disabled={photoBusyId === barrier.id}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                void onPhotoConfirm(barrier.id, file);
+              }}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Notatka
+            <input
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+              value={voiceText}
+              onChange={(e) => setVoiceText(e.target.value)}
+              placeholder="Tekst z rozpoznania mowy"
+            />
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={voiceBusy}
+            onClick={onVoiceNote}
+          >
+            {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ListLayout({
+  sessionEmail,
+  onSignOut,
+  areaInput,
+  setAreaInput,
+  selectArea,
+  locate,
+  center,
+  actionMessage,
+  loading,
+  error,
+  barriers,
+  selectedId,
+  onSelect,
+  session,
+  onVerify,
+  actionBusyId,
+  onPhotoConfirm,
+  photoBusyId,
+  voiceTextById,
+  setVoiceTextById,
+  onVoiceNote,
+  voiceBusyId,
+}: {
+  sessionEmail?: string | null;
+  onSignOut: () => Promise<void>;
+  areaInput: string;
+  setAreaInput: (v: string) => void;
+  selectArea: (lat: number, lng: number) => void;
+  locate: () => void;
+  center: Point;
+  actionMessage: string;
+  loading: boolean;
+  error: string | null;
+  barriers: BarrierNearby[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  session: boolean;
+  onVerify: (id: string, action: VerificationAction) => void;
+  actionBusyId: string | null;
+  onPhotoConfirm: (id: string, file: File | null | undefined) => void;
+  photoBusyId: string | null;
+  voiceTextById: Record<string, string>;
+  setVoiceTextById: React.Dispatch<
+    React.SetStateAction<Record<string, string>>
+  >;
+  onVoiceNote: (b: BarrierNearby) => void;
+  voiceBusyId: string | null;
+}) {
+  return (
+    <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 py-10">
+      <div className="flex items-center justify-between gap-4">
+        <Link href="/" className="font-heading text-lg font-semibold">
+          BezBarier
+        </Link>
         <div className="flex items-center gap-2">
-          {session?.user ? (
+          <Link href="/mapa" className="text-sm underline underline-offset-4">
+            Mapa
+          </Link>
+          {sessionEmail ? (
             <>
               <Link
                 href="/profil"
-                className="min-h-11 inline-flex items-center text-sm text-foreground underline underline-offset-4"
+                className="text-sm underline underline-offset-4"
               >
-                Profil ({session.user.email})
+                Profil
               </Link>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={async () => {
-                  await authClient.signOut();
-                  router.replace("/logowanie");
-                }}
-              >
+              <Button type="button" size="sm" variant="outline" onClick={onSignOut}>
                 Wyloguj
               </Button>
             </>
           ) : null}
         </div>
       </div>
-
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
-        {listOnly ? "Lista barier" : "Mapa i bariery w okolicy"}
+        Lista barier
       </h1>
-      <nav className="mt-3 flex flex-wrap gap-4" aria-label="Widok barier">
-        <Link
-          className="min-h-11 inline-flex items-center underline"
-          href={listOnly ? "/mapa" : "/bariery"}
-        >
-          {listOnly ? "Otwórz mapę" : "Otwórz listę bez mapy"}
-        </Link>
-        <a className="min-h-11 inline-flex items-center underline" href="#lista-barier">
-          Przejdź do wyników
-        </a>
-        <a className="min-h-11 inline-flex items-center underline" href="#zgloszenie">
-          Przejdź do zgłoszenia
-        </a>
-      </nav>
-      <section className="mt-6 space-y-3" aria-labelledby="area-heading">
-        <h2 id="area-heading" className="font-heading text-xl font-semibold">
-          Obszar listy
-        </h2>
+      <section className="mt-6 space-y-3">
         <PlaceField
-          label="Adres, miejsce lub współrzędne obszaru"
+          label="Obszar"
           value={areaInput}
           onChange={setAreaInput}
           onSelect={(place) => {
@@ -327,165 +1352,28 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
             selectArea(place.lat, place.lng);
           }}
         />
-        <p id="area-hint" className="text-sm text-muted-foreground">
-          Wpisz szerokość i długość, np. 53.1235, 18.0084. Zasięg listy to 1 km.
-        </p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={locate}>
-            Użyj mojej lokalizacji
+            Moja lokalizacja
           </Button>
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              const point = parsePoint(areaInput);
-              if (point) selectArea(point.lat, point.lng);
-              else setActionMessage("Podaj prawidłowe współrzędne obszaru.");
-            }}
-          >
-            Pokaż bariery dla współrzędnych
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => selectArea(53.1235, 18.0084)}
+            onClick={() => selectArea(BYDGOSZCZ.lat, BYDGOSZCZ.lng)}
           >
             Centrum Bydgoszczy
           </Button>
         </div>
-        <p className="text-sm">
-          Środek obszaru: {center.lat.toFixed(5)}, {center.lng.toFixed(5)}
+        <p className="text-sm text-muted-foreground">
+          Środek: {center.lat.toFixed(5)}, {center.lng.toFixed(5)}
         </p>
-        <p role="status" className="text-sm">
-          {actionMessage}
-        </p>
-      </section>
-      {!listOnly && (
-        <div className="mt-6">
-          <RoutePlanner
-            position={coords}
-            barriers={barriers}
-            onSelect={setSelectedId}
-          />
-        </div>
-      )}
-
-      <section
-        id="zgloszenie"
-        tabIndex={-1}
-        aria-labelledby="report-heading"
-        className="mt-8 border-t border-border/80 pt-6"
-      >
-        <h2 id="report-heading" className="font-heading text-xl font-semibold">
-          Zgłoś barierę
-        </h2>
-        {!session?.user ? (
-          <p className="mt-2 text-sm text-muted-foreground">
-            <Link href="/logowanie" className="underline underline-offset-4">
-              Zaloguj się
-            </Link>
-            , aby wysłać zgłoszenie (POST + cookie sesji).
+        {actionMessage ? (
+          <p role="status" className="text-sm">
+            {actionMessage}
           </p>
-        ) : (
-          <form
-            onSubmit={onReport}
-            aria-busy={reportBusy}
-            className="mt-4 flex flex-col gap-3"
-          >
-            <PlaceField
-              label="Lokalizacja bariery"
-              value={reportInput}
-              onChange={(value) => {
-                setReportInput(value);
-                setReportPoint(parsePoint(value));
-              }}
-              onSelect={(place) => {
-                setReportInput(place.label);
-                setReportPoint(place);
-              }}
-            />
-            <p
-              id="report-position-hint"
-              className="text-sm text-muted-foreground"
-            >
-              {coords
-                ? "Wybierz adres lub wpisz współrzędne. Puste pole użyje Twojej lokalizacji."
-                : "Wybierz adres, wpisz np. 53.1235, 18.0084 albo pobierz swoją lokalizację powyżej."}
-            </p>
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              Kategoria
-              <select
-                className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base"
-                value={categoryCode}
-                onChange={(e) => setCategoryCode(e.target.value)}
-                required
-              >
-                {categories.length === 0 ? (
-                  <option value="">Brak dostępnych kategorii</option>
-                ) : (
-                  categories.map((c) => (
-                    <option key={c.id} value={c.code}>
-                      {c.name}
-                    </option>
-                  ))
-                )}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              Opis
-              <textarea
-                className="min-h-24 rounded-md border border-input bg-background px-3 py-2 text-base"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                minLength={3}
-                required
-                aria-describedby="report-description-hint"
-                placeholder="Np. schody bez podjazdu przy wejściu"
-              />
-              <span
-                id="report-description-hint"
-                className="text-xs font-normal text-muted-foreground"
-              >
-                Minimum 3 znaki.
-              </span>
-            </label>
-            {reportMessage ? (
-              <p
-                className={
-                  reportFailed
-                    ? "text-sm text-destructive"
-                    : "text-sm text-muted-foreground"
-                }
-                role={reportFailed ? "alert" : "status"}
-                aria-live={reportFailed ? "assertive" : "polite"}
-              >
-                {reportMessage}
-              </p>
-            ) : null}
-            <Button
-              type="submit"
-              size="lg"
-              disabled={reportBusy || categories.length === 0}
-              className="w-full sm:w-auto"
-            >
-              {reportBusy ? "Wysyłanie…" : "Wyślij zgłoszenie"}
-            </Button>
-          </form>
-        )}
+        ) : null}
       </section>
-
-      <section
-        id="lista-barier"
-        tabIndex={-1}
-        aria-labelledby="barrier-list-heading"
-        className="mt-8"
-      >
-        <h2
-          id="barrier-list-heading"
-          className="mb-3 font-heading text-xl font-semibold"
-        >
-          Lista barier
-        </h2>
+      <section className="mt-8">
         <StatusLine
           loading={loading}
           error={error}
@@ -495,108 +1383,122 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
               : null
           }
         />
-        {!loading && barriers.length > 0 ? (
-          <p className="sr-only" role="status">
-            Znaleziono {barriers.length}{" "}
-            {barriers.length === 1 ? "barierę" : "barier"} w okolicy.
-          </p>
-        ) : null}
-      </section>
-
-      {!loading && barriers.length > 0 ? (
-        <ul className="mt-8 flex flex-col gap-8" aria-label="Wyniki barier">
+        <ul className="mt-4 flex flex-col gap-4">
           {barriers.map((b) => (
             <li
-              id={`barrier-${b.id}`}
               key={b.id}
-              className={`border-t border-border/80 pt-4 ${
-                selectedId === b.id ? "bg-secondary/40 px-3" : ""
+              className={`border-t border-border pt-3 ${
+                selectedId === b.id ? "bg-secondary/40 px-2" : ""
               }`}
             >
-              <details open={selectedId === b.id || undefined}>
-                <summary className="min-h-11 cursor-pointer font-heading text-lg font-semibold">
+              <button
+                type="button"
+                className="w-full text-left"
+                onClick={() => onSelect(b.id)}
+              >
+                <span className="font-heading text-lg font-semibold">
                   {b.category_name} · {b.status_name}
-                </summary>
+                </span>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {b.description}
                 </p>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {b.status_name} · {Number(b.lat).toFixed(5)},{" "}
-                  {Number(b.lng).toFixed(5)}
-                </p>
-
-                {session?.user ? (
-                  <div className="mt-3 flex flex-col gap-3">
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        [
-                          ["CONFIRM", "Potwierdź"],
-                          ["DENY", "Odrzuć"],
-                          ["RESOLVED", "Usunięta"],
-                        ] as const
-                      ).map(([action, label]) => (
-                        <Button
-                          key={action}
-                          type="button"
-                          size="sm"
-                          variant={action === "DENY" ? "outline" : "default"}
-                          disabled={actionBusyId === `${b.id}:${action}`}
-                          onClick={() => onVerify(b.id, action)}
-                        >
-                          {actionBusyId === `${b.id}:${action}` ? "…" : label}
-                        </Button>
-                      ))}
-                    </div>
-
-                    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                      Potwierdź ze zdjęciem
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={photoBusyId === b.id}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          void onPhotoConfirm(b.id, file);
-                        }}
-                      />
-                      {photoBusyId === b.id ? "Wysyłanie zdjęcia…" : null}
-                    </label>
-
-                    <div className="flex flex-col gap-2">
-                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        Treść notatki
-                        <input
-                          className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                          value={voiceTextById[b.id] ?? ""}
-                          onChange={(e) =>
-                            setVoiceTextById((prev) => ({
-                              ...prev,
-                              [b.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Tekst z rozpoznania mowy"
-                        />
-                      </label>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={voiceBusyId === b.id}
-                        onClick={() => onVoiceNote(b)}
-                      >
-                        {voiceBusyId === b.id
-                          ? "Zapisywanie…"
-                          : "Dodaj notatkę"}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </details>
+              </button>
+              {session && selectedId === b.id ? (
+                <BarrierActions
+                  barrier={b}
+                  onVerify={onVerify}
+                  actionBusyId={actionBusyId}
+                  onPhotoConfirm={onPhotoConfirm}
+                  photoBusyId={photoBusyId}
+                  voiceText={voiceTextById[b.id] ?? ""}
+                  setVoiceText={(value) =>
+                    setVoiceTextById((prev) => ({ ...prev, [b.id]: value }))
+                  }
+                  onVoiceNote={() => onVoiceNote(b)}
+                  voiceBusy={voiceBusyId === b.id}
+                />
+              ) : null}
             </li>
           ))}
         </ul>
-      ) : null}
+      </section>
     </main>
+  );
+}
+
+function BarrierActions({
+  barrier,
+  onVerify,
+  actionBusyId,
+  onPhotoConfirm,
+  photoBusyId,
+  voiceText,
+  setVoiceText,
+  onVoiceNote,
+  voiceBusy,
+}: {
+  barrier: BarrierNearby;
+  onVerify: (id: string, action: VerificationAction) => void;
+  actionBusyId: string | null;
+  onPhotoConfirm: (id: string, file: File | null | undefined) => void;
+  photoBusyId: string | null;
+  voiceText: string;
+  setVoiceText: (v: string) => void;
+  onVoiceNote: () => void;
+  voiceBusy: boolean;
+}) {
+  return (
+    <div className="mt-3 flex flex-col gap-3">
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["CONFIRM", "Potwierdź"],
+            ["DENY", "Odrzuć"],
+            ["RESOLVED", "Usunięta"],
+          ] as const
+        ).map(([action, label]) => (
+          <Button
+            key={action}
+            type="button"
+            size="sm"
+            variant={action === "DENY" ? "outline" : "default"}
+            disabled={actionBusyId === `${barrier.id}:${action}`}
+            onClick={() => onVerify(barrier.id, action)}
+          >
+            {actionBusyId === `${barrier.id}:${action}` ? "…" : label}
+          </Button>
+        ))}
+      </div>
+      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        Potwierdź ze zdjęciem
+        <input
+          type="file"
+          accept="image/*"
+          disabled={photoBusyId === barrier.id}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            void onPhotoConfirm(barrier.id, file);
+          }}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        Notatka
+        <input
+          className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+          value={voiceText}
+          onChange={(e) => setVoiceText(e.target.value)}
+        />
+      </label>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={voiceBusy}
+        onClick={onVoiceNote}
+      >
+        {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
+      </Button>
+    </div>
   );
 }

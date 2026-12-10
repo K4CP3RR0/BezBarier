@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -5,6 +6,7 @@ import { Pool } from 'pg';
 import { Resend } from 'resend';
 import * as schema from '../database/schema.js';
 
+// Load .env before this Pool — auth.ts is imported before ConfigModule runs.
 const pool = new Pool({
   host: process.env.DATABASE_HOST,
   port: Number(process.env.DATABASE_PORT ?? 5432),

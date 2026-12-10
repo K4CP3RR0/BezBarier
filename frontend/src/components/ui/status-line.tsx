@@ -8,7 +8,7 @@ type Props = {
 export function StatusLine({ loading, error, empty, info }: Props) {
   if (loading) {
     return (
-      <p className="text-sm text-muted-foreground" role="status" aria-busy="true">
+      <p className="text-sm text-foreground/80" role="status" aria-busy="true">
         Ładowanie…
       </p>
     );
@@ -21,10 +21,18 @@ export function StatusLine({ loading, error, empty, info }: Props) {
     );
   }
   if (empty) {
-    return <p className="text-sm text-muted-foreground" role="status">{empty}</p>;
+    return (
+      <p className="text-sm text-foreground/85" role="status">
+        {empty}
+      </p>
+    );
   }
   if (info) {
-    return <p className="text-sm text-muted-foreground" role="status">{info}</p>;
+    return (
+      <p className="text-sm text-foreground/85" role="status">
+        {info}
+      </p>
+    );
   }
   return null;
 }

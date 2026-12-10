@@ -194,3 +194,56 @@
     scroll-behavior: auto;
   }
 }
+
+/* Center crosshair while picking start / end / report location */
+.bb-map-crosshair {
+  position: relative;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: -1.25rem;
+  border: 2px solid #0f766e;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.25);
+}
+.bb-map-crosshair::before,
+.bb-map-crosshair::after {
+  content: "";
+  position: absolute;
+  background: #0f766e;
+}
+.bb-map-crosshair::before {
+  left: 50%;
+  top: -0.85rem;
+  width: 2px;
+  height: 0.7rem;
+  transform: translateX(-50%);
+}
+.bb-map-crosshair::after {
+  left: 50%;
+  bottom: -0.85rem;
+  width: 2px;
+  height: 0.7rem;
+  transform: translateX(-50%);
+}
+
+/* Map selected pin pulse (Leaflet divIcon) */
+@keyframes bb-map-pin-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(15, 118, 110, 0.12);
+  }
+}
+
+.bb-map-pin-selected {
+  animation: bb-map-pin-pulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bb-map-pin-selected {
+    animation: none;
+  }
+}

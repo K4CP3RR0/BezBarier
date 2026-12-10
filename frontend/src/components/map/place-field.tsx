@@ -72,26 +72,48 @@ export function PlaceField({ label, value, onChange, onSelect }: {
           autoComplete="street-address"
           className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base font-normal" />
       </label>
-      <Button type="button" variant="outline" size="sm" disabled={!canSearch || searching} onClick={() => void search()}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-h-11"
+        disabled={!canSearch || searching}
+        aria-busy={searching}
+        onClick={() => void search()}
+      >
         {searching ? "Szukam…" : `Szukaj miejsca (${label.toLowerCase()})`}
       </Button>
-      <p className={current || searching ? "text-xs text-muted-foreground" : "sr-only"} role={current?.error ? "alert" : "status"}>
+      <p
+        className={
+          current || searching ? "text-sm text-foreground/85" : "sr-only"
+        }
+        role={current?.error ? "alert" : "status"}
+      >
         {searching ? "Wyszukiwanie…" : current?.message}
       </p>
       {current && current.places.length > 0 && (
-        <ul className="grid gap-1 rounded-md border border-border p-1" aria-label={`Wyniki wyszukiwania: ${label}`}>
+        <ul
+          className="grid gap-1 rounded-md border border-border p-1"
+          aria-label={`Wyniki wyszukiwania: ${label}`}
+        >
           {current.places.map((place) => (
             <li key={place.id}>
-              <button type="button" className="w-full rounded px-2 py-2 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              <button
+                type="button"
+                className="min-h-11 w-full rounded px-2 py-2 text-left text-sm text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => {
                   onSelect(place);
                   setResponse(null);
                   input.current?.focus();
-                }}>{place.label}</button>
+                }}
+              >
+                {place.label}
+              </button>
             </li>
           ))}
         </ul>
       )}
+
     </div>
   );
 }

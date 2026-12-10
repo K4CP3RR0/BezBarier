@@ -15,6 +15,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { BarrierNearby } from "@/lib/api";
 import type { Point, WalkingRoute } from "@/lib/walking-route";
+import { cn } from "@/lib/utils";
 
 const barrierIcon = L.icon({
   iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
@@ -27,18 +28,54 @@ const barrierIcon = L.icon({
   shadowSize: [41, 41],
 });
 
-function Recenter({ lat, lng }: { lat: number; lng: number }) {
+const barrierOnRouteIcon = L.divIcon({
+  className: "",
+  html: `<span style="display:block;width:18px;height:18px;border-radius:9999px;background:#ea580c;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)"></span>`,
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+  popupAnchor: [0, -10],
+});
+
+const barrierSelectedIcon = L.divIcon({
+  className: "",
+  html: `<span class="bb-map-pin-selected" style="display:block;width:22px;height:22px;border-radius:9999px;background:#0f766e;border:3px solid #fff;box-shadow:0 0 0 6px rgba(15,118,110,.28)"></span>`,
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+  popupAnchor: [0, -12],
+});
+
+function Recenter({
+  lat,
+  lng,
+  focusKey = 0,
+}: {
+  lat: number;
+  lng: number;
+  /** Bump to force center even when lat/lng unchanged (GPS FAB). */
+  focusKey?: number;
+}) {
   const map = useMap();
   useEffect(() => {
     map.setView([lat, lng], map.getZoom(), { animate: true });
   }, [lat, lng, map]);
+  useEffect(() => {
+    if (focusKey === 0) return;
+    // Locate FAB: bliżej (~16)
+    map.setView([lat, lng], 16, { animate: true });
+  }, [focusKey, lat, lng, map]);
   return null;
 }
 
 function RouteViewport({ route }: { route: WalkingRoute | null }) {
   const map = useMap();
   useEffect(() => {
-    if (route) map.fitBounds(route.points, { padding: [30, 30], maxZoom: 17 });
+    if (route) {
+      map.fitBounds(route.points, {
+        padding: [48, 48],
+        paddingBottomRight: [48, 220],
+        maxZoom: 17,
+      });
+    }
   }, [map, route]);
   return null;
 }
@@ -48,19 +85,48 @@ function PointSelection({ onPick }: { onPick: (point: Point) => void }) {
   return null;
 }
 
-/** Invalidate size after layout — avoids blank tiles on mobile / late flex. */
+function ViewTracker({
+  onViewChange,
+}: {
+  onViewChange: (point: Point) => void;
+}) {
+  const map = useMap();
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
+
+  const emit = () => {
+    const c = map.getCenter().wrap();
+    onViewChangeRef.current({ lat: c.lat, lng: c.lng });
+  };
+
+  useMapEvents({
+    moveend: emit,
+    zoomend: emit,
+  });
+
+  useEffect(() => {
+    emit();
+  }, [map]);
+
+  return null;
+}
+
 function MapReady() {
   const map = useMap();
   useEffect(() => {
-    const id = window.setTimeout(() => map.invalidateSize(), 0);
-    return () => window.clearTimeout(id);
+    const invalidate = () => map.invalidateSize();
+    const id = window.setTimeout(invalidate, 0);
+    window.addEventListener("resize", invalidate);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("resize", invalidate);
+    };
   }, [map]);
   return null;
 }
 
 type LeafletContainer = HTMLElement & { _leaflet_id?: number };
 
-/** Only after MapContainer is gone from the tree — never while it is mounted. */
 function scrubOrphanLeafletContainer(host: HTMLElement | null) {
   if (!host) return;
   const container = host.querySelector(
@@ -77,9 +143,18 @@ export type BarriersMapProps = {
   barriers: BarrierNearby[];
   onSelect?: (id: string) => void;
   onPick?: (point: Point) => void;
+  /** When true, marker taps don't open barriers (pick mode). */
+  pickActive?: boolean;
+  onViewChange?: (point: Point) => void;
   start?: Point | null;
   end?: Point | null;
   route?: WalkingRoute | null;
+  /** Barrier ids close to the active route */
+  highlightIds?: ReadonlySet<string> | string[];
+  selectedId?: string | null;
+  className?: string;
+  /** Increment to re-center on current lat/lng (locate button). */
+  focusKey?: number;
 };
 
 export function BarriersMap({
@@ -89,35 +164,59 @@ export function BarriersMap({
   barriers,
   onSelect,
   onPick,
+  pickActive = false,
+  onViewChange,
   start,
   end,
   route = null,
+  highlightIds,
+  selectedId = null,
+  className,
+  focusKey = 0,
 }: BarriersMapProps) {
   const hostRef = useRef<HTMLDivElement>(null);
-  // Defer MapContainer until after mount (Strict Mode / soft nav remounts).
+  const markerRefs = useRef<Record<string, L.Marker>>({});
   const [showMap, setShowMap] = useState(false);
+  const highlighted =
+    highlightIds instanceof Set
+      ? highlightIds
+      : new Set(highlightIds ?? []);
 
   useEffect(() => {
     setShowMap(true);
     return () => setShowMap(false);
   }, []);
 
-  // Scrub leftover Leaflet stamp only when the map is not rendered.
   useEffect(() => {
     if (showMap) return;
     scrubOrphanLeafletContainer(hostRef.current);
   }, [showMap]);
 
+  useEffect(() => {
+    if (!selectedId) return;
+    const marker = markerRefs.current[selectedId];
+    if (marker) {
+      const t = window.setTimeout(() => marker.openPopup(), 50);
+      return () => window.clearTimeout(t);
+    }
+  }, [selectedId, showMap, barriers]);
+
   return (
     <div
       ref={hostRef}
-      className="h-[420px] w-full overflow-hidden rounded-lg border border-border/80"
+      className={cn(
+        "h-[420px] w-full overflow-hidden rounded-lg border border-border/80",
+        className,
+      )}
+      role="application"
+      aria-label="Interaktywna mapa — przesuwaj, powiększaj, wybieraj bariery"
     >
       {!showMap ? (
         <div
-          className="flex h-full w-full items-center justify-center text-sm text-muted-foreground"
+          className="flex h-full w-full items-center justify-center bg-muted/40 text-sm text-foreground"
           role="status"
           aria-busy="true"
+          aria-live="polite"
         >
           Ładowanie mapy…
         </div>
@@ -127,21 +226,23 @@ export function BarriersMap({
           zoom={15}
           className="h-full w-full"
           scrollWheelZoom
+          zoomControl={false}
         >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <MapReady />
-          <Recenter lat={lat} lng={lng} />
+          <Recenter lat={lat} lng={lng} focusKey={focusKey} />
           <RouteViewport route={route} />
+          {onViewChange ? <ViewTracker onViewChange={onViewChange} /> : null}
           {onPick ? <PointSelection onPick={onPick} /> : null}
           {route ? (
             <>
               <Polyline
                 positions={route.points}
                 interactive={false}
-                pathOptions={{ color: "white", weight: 9 }}
+                pathOptions={{ color: "white", weight: 10 }}
               />
               <Polyline
                 positions={route.points}
@@ -154,28 +255,29 @@ export function BarriersMap({
           {hasPosition ? (
             <CircleMarker
               center={[lat, lng]}
-              radius={8}
+              radius={9}
               pathOptions={{
-                color: "#0f766e",
-                fillColor: "#14b8a6",
-                fillOpacity: 0.8,
+                color: "#fff",
+                weight: 3,
+                fillColor: "#2563eb",
+                fillOpacity: 1,
               }}
             >
               <Popup>Twoja pozycja</Popup>
             </CircleMarker>
           ) : null}
-          {([["Start", start], ["Cel", end]] as const).map(
-            ([label, point]) =>
+          {([["Start", start, "#0369a1"], ["Cel", end, "#9333ea"]] as const).map(
+            ([label, point, fill]) =>
               point && (
                 <CircleMarker
                   key={label}
                   center={[point.lat, point.lng]}
-                  radius={9}
+                  radius={10}
                   bubblingMouseEvents={false}
                   pathOptions={{
                     color: "white",
                     weight: 3,
-                    fillColor: label === "Start" ? "#0369a1" : "#9333ea",
+                    fillColor: fill,
                     fillOpacity: 1,
                   }}
                 >
@@ -184,26 +286,45 @@ export function BarriersMap({
               ),
           )}
 
-          {barriers.map((b) => (
-            <Marker
-              key={b.id}
-              position={[Number(b.lat), Number(b.lng)]}
-              icon={barrierIcon}
-              eventHandlers={{
-                click: () => onSelect?.(b.id),
-              }}
-            >
-              <Popup>
-                <strong>{b.category_name}</strong>
-                <br />
-                {b.description}
-                <br />
-                <span style={{ fontSize: 12, opacity: 0.7 }}>
-                  {b.status_name}
-                </span>
-              </Popup>
-            </Marker>
-          ))}
+          {barriers.map((b) => {
+            const onRoute = highlighted.has(b.id);
+            const selected = b.id === selectedId;
+            const icon = selected
+              ? barrierSelectedIcon
+              : onRoute
+                ? barrierOnRouteIcon
+                : barrierIcon;
+            return (
+              <Marker
+                key={b.id}
+                position={[Number(b.lat), Number(b.lng)]}
+                icon={icon}
+                interactive={!pickActive}
+                zIndexOffset={selected ? 800 : onRoute ? 600 : 0}
+                ref={(marker) => {
+                  if (marker) markerRefs.current[b.id] = marker;
+                  else delete markerRefs.current[b.id];
+                }}
+                eventHandlers={{
+                  click: () => {
+                    if (pickActive) return;
+                    onSelect?.(b.id);
+                  },
+                }}
+              >
+                <Popup>
+                  <strong>{b.category_name}</strong>
+                  {onRoute ? " · na trasie" : ""}
+                  <br />
+                  {b.description}
+                  <br />
+                  <span style={{ fontSize: 12, opacity: 0.75 }}>
+                    {b.status_name}
+                  </span>
+                </Popup>
+              </Marker>
+            );
+          })}
         </MapContainer>
       )}
     </div>
