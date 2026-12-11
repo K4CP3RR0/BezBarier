@@ -41,38 +41,27 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Write backend .env from secrets
-        env:
-          DATABASE_HOST: ${{ secrets.DATABASE_HOST }}
-          DATABASE_PORT: ${{ secrets.DATABASE_PORT }}
-          DATABASE_USER: ${{ secrets.DATABASE_USER }}
-          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
-          DATABASE_NAME: ${{ secrets.DATABASE_NAME }}
-          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
-          BETTER_AUTH_URL: ${{ secrets.BETTER_AUTH_URL }}
-          CORS_ORIGINS: ${{ secrets.CORS_ORIGINS }}
-          FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
+      - name: Use host .env for e2e
         run: |
-          set -euo pipefail
-          : "${DATABASE_HOST:?missing DATABASE_HOST secret}"
-          : "${DATABASE_USER:?missing DATABASE_USER secret}"
-          : "${DATABASE_PASSWORD:?missing DATABASE_PASSWORD secret}"
-          : "${DATABASE_NAME:?missing DATABASE_NAME secret}"
-          : "${BETTER_AUTH_SECRET:?missing BETTER_AUTH_SECRET secret}"
-          {
-            echo "PORT=4000"
-            echo "DATABASE_HOST=${DATABASE_HOST}"
-            echo "DATABASE_PORT=${DATABASE_PORT:-5432}"
-            echo "DATABASE_USER=${DATABASE_USER}"
-            echo "DATABASE_PASSWORD=${DATABASE_PASSWORD}"
-            echo "DATABASE_NAME=${DATABASE_NAME}"
-            echo "BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}"
-            echo "BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://127.0.0.1:4000}"
-            echo "CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}"
-            echo "FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}"
-            echo "STORAGE_DIR=./storage"
-          } > .env
+            set -euo pipefail
+            SRC="${E2E_ENV_FILE:-/opt/bezbarier/.env}"
+            if [ ! -f "$SRC" ]; then
+              echo "Missing $SRC — put backend env on the runner host" >&2
+              exit 1
+            fi
+            cp "$SRC" .env
+            if grep -q '^PORT=' .env; then
+              sed -i 's/^PORT=.*/PORT=4010/' .env
+            else
+              echo "PORT=4010" >> .env
+            fi
+            if grep -q '^BETTER_AUTH_URL=' .env; then
+              sed -i 's|^BETTER_AUTH_URL=.*|BETTER_AUTH_URL=http://127.0.0.1:4010|' .env
+            else
+              echo "BETTER_AUTH_URL=http://127.0.0.1:4010" >> .env
+            fi
 
+       
       - name: Migrate + seed
         run: |
           pnpm db:migrate
@@ -89,7 +78,7 @@ jobs:
       - name: Wait for health
         run: |
           for i in $(seq 1 60); do
-            if curl -fsS "http://127.0.0.1:4000/health/db" >/dev/null; then
+            if curl -fsS "http://127.0.0.1:4010/health/db" >/dev/null; then
               echo "API healthy"
               exit 0
             fi
@@ -102,7 +91,7 @@ jobs:
       - name: Happy-path e2e
         env:
           E2E_LIVE: "1"
-          E2E_BASE_URL: http://127.0.0.1:4000
+          E2E_BASE_URL: http://127.0.0.1:4010
         run: pnpm test:e2e -- test/happy-path.e2e-spec.ts
 
       - name: Stop API
