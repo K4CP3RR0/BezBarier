@@ -47,8 +47,9 @@ function parseJson<T>(text: string): T {
     const stamp = Date.now();
     const email = `e2e.${stamp}@example.com`;
     const password = 'TestPass123!';
-    const lat = 52.2297;
-    const lng = 21.0122;
+    // Unique point each run — anti-dupe is ST_DWithin ~10 m (~0.0001°)
+    const lat = 52.2 + (stamp % 10_000) * 0.0002 + Math.random() * 0.0001;
+    const lng = 21.0 + (stamp % 10_000) * 0.0002 + Math.random() * 0.0001;
 
     const signUp = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
       method: 'POST',
