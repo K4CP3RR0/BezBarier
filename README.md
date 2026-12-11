@@ -118,13 +118,24 @@ docker compose -f compose.routing.yml up -d walking-router
 curl.exe --fail "http://127.0.0.1:5000/route/v1/foot/18.0000,53.1217;18.0084,53.1235?overview=false"
 ```
 
-Frontend uruchomiony na hoście łączy się z OSRM pod `127.0.0.1:5000`.
+Frontend uruchomiony na hoście łączy się z OSRM pod `127.0.0.1:5000` (pieszy)
+oraz `127.0.0.1:5001` (wózek, gdy przygotujesz graf wheelchair).
 Jeśli zmieniasz region lub odświeżasz wyciąg OSM, zatrzymaj `walking-router`
-przed ponownym przygotowaniem grafu i uruchom go po poprawnej walidacji.
-We wspólnej sieci Dockera nazwij usługę `walking-router` i ustaw
-`WALKING_ROUTER_IN_DOCKER=true` w środowisku kontenera frontendu.
-Profil pieszy wyznacza przebieg po sieci OpenStreetMap. Omijanie zgłoszonych
-barier i dopasowanie do profilu dostępności wymagają dodatkowej logiki.
+(i `walking-router-wheelchair`) przed ponownym przygotowaniem grafu.
+We wspólnej sieci Dockera ustaw `WALKING_ROUTER_IN_DOCKER=true` w środowisku
+kontenera frontendu (hosty `walking-router` / `walking-router-wheelchair`).
+
+Profil dostępności `WHEELCHAIR` woła graf wheelchair (omija `highway=steps` w OSM).
+Przygotowanie (ten sam mały PBF, osobny katalog danych):
+
+```powershell
+New-Item -ItemType Directory -Force .routing-data-wheelchair
+docker compose -f compose.routing.yml --profile prepare-wheelchair run --rm routing-prepare-wheelchair
+docker compose -f compose.routing.yml up -d walking-router-wheelchair
+```
+
+Omijanie **zgłoszonych** barier w aplikacji to osobna warstwa (ostrzeżenia przy trasie);
+sam OSRM nie zna statusów z Postgresa.
 
 ### Wyszukiwanie adresów i miejsc
 
@@ -152,7 +163,7 @@ Frontend na hoście → `127.0.0.1:8080`. W Dockerze (prod): ta sama sieć
 **Do zrobienia**
 
 - Własna domena nadawcy w Resend (prod)
-- E2E w CI (teraz tylko `E2E_LIVE=1` lokalnie)
+- E2E w CI — workflow `.github/workflows/e2e.yml` (self-hosted; lokalnie nadal można `E2E_LIVE=1`)
 - Nawigacja tras / bogatszy UX mapy
 
 ## Schemat bazy (skrót)

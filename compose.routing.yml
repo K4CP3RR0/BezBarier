@@ -12,6 +12,21 @@ services:
         osrm-customize /data/region.osrm
         osrm-routed --trial --algorithm mld /data/region.osrm
 
+  # Wheelchair graph (avoids highway=steps). Same PBF, separate data dir.
+  routing-prepare-wheelchair:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    profiles: [prepare-wheelchair]
+    volumes:
+      - ./.routing-data-wheelchair:/data
+      - ./.routing-data/region.osm.pbf:/data/region.osm.pbf:ro
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        osrm-extract -p /opt/wheelchair.lua /data/region.osm.pbf
+        osrm-partition /data/region.osrm
+        osrm-customize /data/region.osrm
+        osrm-routed --trial --algorithm mld /data/region.osrm
+
   walking-router:
     image: ghcr.io/project-osrm/osrm-backend:v6.0.0
     command: [osrm-routed, --algorithm, mld, /data/region.osrm]
@@ -27,6 +42,22 @@ services:
       app-net:
         aliases:
           - walking-router
+
+  walking-router-wheelchair:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    command: [osrm-routed, --algorithm, mld, /data/region.osrm]
+    volumes:
+      - ./.routing-data-wheelchair:/data:ro
+    ports:
+      - "127.0.0.1:5001:5000"
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+          - walking-router-wheelchair
+      app-net:
+        aliases:
+          - walking-router-wheelchair
 
   place-search:
     image: mediagis/nominatim:5.3

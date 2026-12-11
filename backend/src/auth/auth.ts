@@ -5,6 +5,10 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { Resend } from 'resend';
 import * as schema from '../database/schema.js';
+import {
+  buildAuthEmail,
+  type AuthEmailKind,
+} from './email-templates.js';
 
 // Load .env before this Pool — auth.ts is imported before ConfigModule runs.
 const pool = new Pool({
@@ -101,22 +105,9 @@ function ensureFrontendCallback(url: string, fallbackPath: string): string {
   }
 }
 
-type AuthEmailKind = 'reset-password' | 'verify-email';
-
-const emailCopy: Record<AuthEmailKind, { subject: string; intro: string }> = {
-  'reset-password': {
-    subject: 'Reset hasła — BezBarier',
-    intro: 'Kliknij poniższy link, aby ustawić nowe hasło:',
-  },
-  'verify-email': {
-    subject: 'Potwierdź e-mail — BezBarier',
-    intro: 'Kliknij poniższy link, aby potwierdzić adres e-mail:',
-  },
-};
-
 /** Resend gdy jest RESEND_API_KEY; inaczej link tylko w logach (local/dev). */
 async function sendAuthEmail(kind: AuthEmailKind, to: string, url: string) {
-  const { subject, intro } = emailCopy[kind];
+  const { subject, text, html } = buildAuthEmail(kind, url);
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from =
     process.env.RESEND_FROM?.trim() || 'BezBarier <onboarding@resend.dev>';
@@ -131,8 +122,8 @@ async function sendAuthEmail(kind: AuthEmailKind, to: string, url: string) {
     from,
     to,
     subject,
-    text: `${intro}\n\n${url}\n`,
-    html: `<p>${intro}</p><p><a href="${url}">${url}</a></p>`,
+    text,
+    html,
   });
 
   if (error) {

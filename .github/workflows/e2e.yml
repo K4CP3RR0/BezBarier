@@ -1,0 +1,113 @@
+name: Backend E2E
+
+# Runs happy-path against a live Nest on the self-hosted runner (Twingate/DB),
+# without requiring developers to export E2E_LIVE=1 manually.
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: ["master"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+jobs:
+  happy-path:
+    runs-on: self-hosted
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Write backend .env from secrets
+        env:
+          DATABASE_HOST: ${{ secrets.DATABASE_HOST }}
+          DATABASE_PORT: ${{ secrets.DATABASE_PORT }}
+          DATABASE_USER: ${{ secrets.DATABASE_USER }}
+          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+          DATABASE_NAME: ${{ secrets.DATABASE_NAME }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          BETTER_AUTH_URL: ${{ secrets.BETTER_AUTH_URL }}
+          CORS_ORIGINS: ${{ secrets.CORS_ORIGINS }}
+          FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
+        run: |
+          set -euo pipefail
+          : "${DATABASE_HOST:?missing DATABASE_HOST secret}"
+          : "${DATABASE_USER:?missing DATABASE_USER secret}"
+          : "${DATABASE_PASSWORD:?missing DATABASE_PASSWORD secret}"
+          : "${DATABASE_NAME:?missing DATABASE_NAME secret}"
+          : "${BETTER_AUTH_SECRET:?missing BETTER_AUTH_SECRET secret}"
+          {
+            echo "PORT=4000"
+            echo "DATABASE_HOST=${DATABASE_HOST}"
+            echo "DATABASE_PORT=${DATABASE_PORT:-5432}"
+            echo "DATABASE_USER=${DATABASE_USER}"
+            echo "DATABASE_PASSWORD=${DATABASE_PASSWORD}"
+            echo "DATABASE_NAME=${DATABASE_NAME}"
+            echo "BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}"
+            echo "BETTER_AUTH_URL=${BETTER_AUTH_URL:-http://127.0.0.1:4000}"
+            echo "CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}"
+            echo "FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}"
+            echo "STORAGE_DIR=./storage"
+          } > .env
+
+      - name: Migrate + seed
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+
+      - name: Build
+        run: pnpm build
+
+      - name: Start API
+        run: |
+          nohup pnpm start:prod > /tmp/bezbarier-e2e-api.log 2>&1 &
+          echo $! > /tmp/bezbarier-e2e-api.pid
+
+      - name: Wait for health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:4000/health/db" >/dev/null; then
+              echo "API healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API failed to become healthy" >&2
+          tail -n 200 /tmp/bezbarier-e2e-api.log || true
+          exit 1
+
+      - name: Happy-path e2e
+        env:
+          E2E_LIVE: "1"
+          E2E_BASE_URL: http://127.0.0.1:4000
+        run: pnpm test:e2e -- test/happy-path.e2e-spec.ts
+
+      - name: Stop API
+        if: always()
+        run: |
+          if [ -f /tmp/bezbarier-e2e-api.pid ]; then
+            kill "$(cat /tmp/bezbarier-e2e-api.pid)" || true
+          fi

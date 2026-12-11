@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import {
+  routingProfileForRole,
+  type RoutingProfile,
+} from "@/lib/routing-profile";
+import {
   getWalkingRoute,
   parsePoint,
   type Point,
@@ -16,7 +20,11 @@ export function formatRoutePoint({ lat, lng }: Point) {
   return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 }
 
-export function useRoutePlanner(position: Point | null) {
+export function useRoutePlanner(
+  position: Point | null,
+  /** Primary accessibility role code (WHEELCHAIR → wheelchair OSRM). */
+  roleCode: string | null = null,
+) {
   const [values, setValues] = useState<
     Record<RouteEndpoint, { label: string; point: Point | null }>
   >({
@@ -27,9 +35,13 @@ export function useRoutePlanner(position: Point | null) {
   const [route, setRoute] = useState<WalkingRoute | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [activeProfile, setActiveProfile] = useState<RoutingProfile>(
+    routingProfileForRole(roleCode),
+  );
 
   const start = values.start.point;
   const end = values.end.point;
+  const routingProfile = routingProfileForRole(roleCode);
 
   function change(
     endpoint: RouteEndpoint,
@@ -86,7 +98,9 @@ export function useRoutePlanner(position: Point | null) {
     setRoute(null);
     setBusy(true);
     try {
-      setRoute(await getWalkingRoute(start, end));
+      const next = await getWalkingRoute(start, end, routingProfile);
+      setActiveProfile(next.profile ?? routingProfile);
+      setRoute(next);
     } catch (cause) {
       setError(
         cause instanceof Error && cause.name === "Error"
@@ -113,5 +127,8 @@ export function useRoutePlanner(position: Point | null) {
     applyPick,
     useMyLocationAsStart,
     clearRoute,
+    roleCode,
+    routingProfile,
+    activeProfile,
   };
 }
