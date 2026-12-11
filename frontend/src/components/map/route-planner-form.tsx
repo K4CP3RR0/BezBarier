@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { MapPinned, Route } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  routingProfileHint,
+  routingProfileLabel,
+} from "@/lib/routing-profile";
 import { PlaceField } from "./place-field";
 import {
   routeEndpointLabels,
@@ -36,7 +40,12 @@ export function RoutePlannerForm({
     plan,
     useMyLocationAsStart,
     clearRoute,
+    roleCode,
+    routingProfile,
+    activeProfile,
   } = planner;
+
+  const profileHint = routingProfileHint(roleCode);
 
   return (
     <form
@@ -46,6 +55,7 @@ export function RoutePlannerForm({
       }}
       className="space-y-4"
       aria-labelledby="route-heading"
+      aria-describedby="route-profile-hint route-hint"
       aria-busy={busy}
     >
       <h2
@@ -53,8 +63,12 @@ export function RoutePlannerForm({
         className="flex items-center gap-2 font-heading text-lg font-semibold text-foreground"
       >
         <Route className="size-5" aria-hidden />
-        Trasa piesza
+        {routingProfileLabel(routingProfile)}
       </h2>
+
+      <p id="route-profile-hint" className="text-sm text-foreground/85" role="status">
+        {profileHint}
+      </p>
 
       <p className="text-sm text-foreground/85">
         Wskaż start na mapie, wróć do panelu, potem tak samo cel.
@@ -174,12 +188,22 @@ export function RoutePlannerForm({
             role="status"
             aria-live="polite"
           >
+            {routingProfileLabel(activeProfile)}
+            {" · "}
             {route.distance < 1000
               ? `${Math.round(route.distance)} m`
               : `${kilometers.format(route.distance / 1000)} km`}
             {" · "}około {Math.max(1, Math.round(route.duration / 60))} min
-            pieszo
           </p>
+          {route.notice ? (
+            <p
+              className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              {route.notice}
+            </p>
+          ) : null}
           <Button
             type="button"
             variant="outline"

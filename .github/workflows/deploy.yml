@@ -63,6 +63,8 @@ jobs:
           # --remove-orphans drops walking-router (same project, other compose file)
           docker compose up -d --remove-orphans
           docker compose -f compose.routing.yml up -d walking-router
+          # wheelchair graph (optional until prepared); ignore failure if data missing
+          docker compose -f compose.routing.yml up -d walking-router-wheelchair || true
           # profile search — same orphan risk as walking-router after --remove-orphans
           docker compose -f compose.routing.yml --profile search up -d place-search
           docker image prune -f

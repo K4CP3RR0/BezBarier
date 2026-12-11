@@ -105,8 +105,9 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const sheetDragMoved = useRef(false);
   const didAutoLocate = useRef(false);
   const mapViewRef = useRef<Point>(BYDGOSZCZ);
+  const [primaryRoleCode, setPrimaryRoleCode] = useState<string | null>(null);
 
-  const planner = useRoutePlanner(coords);
+  const planner = useRoutePlanner(coords, primaryRoleCode);
   const nearRoute = useMemo(
     () => barriersNearRoute(barriers, planner.route, 45),
     [barriers, planner.route],
@@ -127,15 +128,22 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   useEffect(() => {
     if (!session?.user) {
       setCanModerate(false);
+      setPrimaryRoleCode(null);
       return;
     }
     let active = true;
     getMyRoles()
       .then((roles) => {
-        if (active) setCanModerate(roles.some((r) => r.code === "VOLUNTEER"));
+        if (!active) return;
+        setCanModerate(roles.some((r) => r.code === "VOLUNTEER"));
+        setPrimaryRoleCode(
+          roles.find((r) => r.isPrimary)?.code ?? roles[0]?.code ?? null,
+        );
       })
       .catch(() => {
-        if (active) setCanModerate(false);
+        if (!active) return;
+        setCanModerate(false);
+        setPrimaryRoleCode(null);
       });
     return () => {
       active = false;

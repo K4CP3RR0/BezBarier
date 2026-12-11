@@ -1,0 +1,102 @@
+name: Backend E2E
+
+# Runs happy-path against a live Nest on the self-hosted runner (Twingate/DB),
+# without requiring developers to export E2E_LIVE=1 manually.
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: ["master"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+jobs:
+  happy-path:
+    runs-on: self-hosted
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Use host .env for e2e
+        run: |
+            set -euo pipefail
+            SRC="${E2E_ENV_FILE:-/opt/bezbarier/.env}"
+            if [ ! -f "$SRC" ]; then
+              echo "Missing $SRC — put backend env on the runner host" >&2
+              exit 1
+            fi
+            cp "$SRC" .env
+            if grep -q '^PORT=' .env; then
+              sed -i 's/^PORT=.*/PORT=4010/' .env
+            else
+              echo "PORT=4010" >> .env
+            fi
+            if grep -q '^BETTER_AUTH_URL=' .env; then
+              sed -i 's|^BETTER_AUTH_URL=.*|BETTER_AUTH_URL=http://127.0.0.1:4010|' .env
+            else
+              echo "BETTER_AUTH_URL=http://127.0.0.1:4010" >> .env
+            fi
+
+       
+      - name: Migrate + seed
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+
+      - name: Build
+        run: pnpm build
+
+      - name: Start API
+        run: |
+          nohup pnpm start:prod > /tmp/bezbarier-e2e-api.log 2>&1 &
+          echo $! > /tmp/bezbarier-e2e-api.pid
+
+      - name: Wait for health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:4010/health/db" >/dev/null; then
+              echo "API healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API failed to become healthy" >&2
+          tail -n 200 /tmp/bezbarier-e2e-api.log || true
+          exit 1
+
+      - name: Happy-path e2e
+        env:
+          E2E_LIVE: "1"
+          E2E_BASE_URL: http://127.0.0.1:4010
+        run: pnpm test:e2e -- test/happy-path.e2e-spec.ts
+
+      - name: Stop API
+        if: always()
+        run: |
+          if [ -f /tmp/bezbarier-e2e-api.pid ]; then
+            kill "$(cat /tmp/bezbarier-e2e-api.pid)" || true
+          fi

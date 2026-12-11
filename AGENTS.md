@@ -66,9 +66,9 @@
 
 ### Później
 
-- [ ] E2E w CI (nie tylko `E2E_LIVE=1`)
-- [ ] Profil dostępności → wpływ na routing
-- [ ] Bogatsze szablony maili Resend (HTML brand)
+- [x] E2E w CI — `.github/workflows/e2e.yml` (self-hosted + secrets DB/auth)
+- [x] Profil dostępności → routing (`WHEELCHAIR` → `walking-router-wheelchair`)
+- [x] Bogatsze szablony maili Resend (HTML brand)
 - [ ] ~~Większy PBF~~ — **nie** (zostaje mały obszar)
 
 ## Schemat bazy
