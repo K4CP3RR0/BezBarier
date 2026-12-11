@@ -37,7 +37,10 @@ function collectCookies(res: Response): string {
 
     const signUp = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        origin: 'http://localhost:3000',
+      },
       body: JSON.stringify({
         name: 'E2E User',
         email,
@@ -50,7 +53,10 @@ function collectCookies(res: Response): string {
     if (!cookie) {
       const signIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+        'content-type': 'application/json',
+        origin: 'http://localhost:3000',
+      },
         body: JSON.stringify({ email, password }),
       });
       expect(signIn.ok, await signIn.text()).toBe(true);
