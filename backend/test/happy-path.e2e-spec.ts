@@ -12,6 +12,12 @@ const baseUrl = (process.env.E2E_BASE_URL ?? 'http://localhost:4000').replace(
   '',
 );
 
+/** Better Auth rejects requests without Origin (Node fetch does not send it). */
+const jsonHeaders = {
+  'content-type': 'application/json',
+  origin: 'http://localhost:3000',
+} as const;
+
 function collectCookies(res: Response): string {
   const anyHeaders = res.headers as Headers & {
     getSetCookie?: () => string[];
@@ -27,6 +33,15 @@ function collectCookies(res: Response): string {
   return single ? single.split(';')[0] : '';
 }
 
+/** Read body once — Response stream cannot be consumed twice. */
+async function readBody(res: Response): Promise<string> {
+  return res.text();
+}
+
+function parseJson<T>(text: string): T {
+  return JSON.parse(text) as T;
+}
+
 (live ? describe : describe.skip)('happy path (live API)', () => {
   it('signup → create barrier → list nearby', async () => {
     const stamp = Date.now();
@@ -37,43 +52,40 @@ function collectCookies(res: Response): string {
 
     const signUp = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        origin: 'http://localhost:3000',
-      },
+      headers: jsonHeaders,
       body: JSON.stringify({
         name: 'E2E User',
         email,
         password,
       }),
     });
-    expect(signUp.ok, await signUp.text()).toBe(true);
+    const signUpBody = await readBody(signUp);
+    expect(signUp.ok, signUpBody).toBe(true);
     let cookie = collectCookies(signUp);
 
     if (!cookie) {
       const signIn = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
         method: 'POST',
-        headers: {
-        'content-type': 'application/json',
-        origin: 'http://localhost:3000',
-      },
+        headers: jsonHeaders,
         body: JSON.stringify({ email, password }),
       });
-      expect(signIn.ok, await signIn.text()).toBe(true);
+      const signInBody = await readBody(signIn);
+      expect(signIn.ok, signInBody).toBe(true);
       cookie = collectCookies(signIn);
     }
     expect(cookie.length).toBeGreaterThan(0);
 
     const categories = await fetch(`${baseUrl}/meta/categories`);
-    expect(categories.ok).toBe(true);
-    const cats = (await categories.json()) as Array<{ code: string }>;
+    const categoriesBody = await readBody(categories);
+    expect(categories.ok, categoriesBody).toBe(true);
+    const cats = parseJson<Array<{ code: string }>>(categoriesBody);
     expect(cats.length).toBeGreaterThan(0);
     const categoryCode = cats[0].code;
 
     const create = await fetch(`${baseUrl}/barriers`, {
       method: 'POST',
       headers: {
-        'content-type': 'application/json',
+        ...jsonHeaders,
         cookie,
       },
       body: JSON.stringify({
@@ -84,15 +96,17 @@ function collectCookies(res: Response): string {
         source: 'MANUAL',
       }),
     });
-    expect(create.ok, await create.text()).toBe(true);
-    const created = (await create.json()) as { id: string };
+    const createBody = await readBody(create);
+    expect(create.ok, createBody).toBe(true);
+    const created = parseJson<{ id: string }>(createBody);
     expect(created.id).toBeTruthy();
 
     const list = await fetch(
       `${baseUrl}/barriers?lat=${lat}&lng=${lng}&radiusMeters=2000`,
     );
-    expect(list.ok).toBe(true);
-    const rows = (await list.json()) as Array<{ id: string; description: string }>;
+    const listBody = await readBody(list);
+    expect(list.ok, listBody).toBe(true);
+    const rows = parseJson<Array<{ id: string; description: string }>>(listBody);
     expect(rows.some((r) => r.id === created.id)).toBe(true);
   }, 60_000);
 });
