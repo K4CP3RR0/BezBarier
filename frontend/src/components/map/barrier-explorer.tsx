@@ -464,7 +464,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
           ? Number((err as { status?: number }).status)
           : 0;
       setError(
-        status === 409
+        status === 409 && action !== "RESOLVED"
           ? "Tę akcję już zapisałeś dla tej bariery."
           : err instanceof Error
             ? err.message
@@ -1668,8 +1668,13 @@ function BarrierActions({
   onVoiceNote: () => void;
   voiceBusy: boolean;
 }) {
+  const votes = barrier.removal_votes ?? 0;
+  const threshold = barrier.resolution_vote_threshold ?? 3;
   return (
     <div className="mt-3 flex flex-col gap-3" aria-label="Moderacja bariery">
+      <p className="text-sm text-muted-foreground" role="status">
+        Głosy „Nie ma już”: {votes} / {threshold}
+      </p>
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -1697,7 +1702,7 @@ function BarrierActions({
             size="sm"
             variant="outline"
             className="min-h-11"
-            disabled={actionBusyId !== null}
+            disabled={actionBusyId !== null || votes < threshold}
             onClick={() => onVerify(barrier.id, "RESOLVED")}
           >
             Oznacz jako rozwiązaną

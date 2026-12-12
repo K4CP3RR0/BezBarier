@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE } from '../database/database.constants.js';
 import type { DrizzleDb } from '../database/database.types.js';
 import {
@@ -39,6 +39,21 @@ export type CreateVerificationInput = {
 };
 
 const DUPLICATE_RADIUS_METERS = 10;
+const RESOLUTION_VOTE_THRESHOLD = 3;
+
+function removalVotes(barrierId: SQL) {
+  return sql`(
+    SELECT count(*)::int
+    FROM barrier_verifications v
+    WHERE v.barrier_id = ${barrierId} AND v.action = 'DENY'
+      AND NOT EXISTS (
+        SELECT 1 FROM barrier_verifications confirmed
+        WHERE confirmed.barrier_id = v.barrier_id
+          AND confirmed.user_id = v.user_id AND confirmed.action = 'CONFIRM'
+          AND (confirmed.created_at, confirmed.id) > (v.created_at, v.id)
+      )
+  )`;
+}
 
 @Injectable()
 export class BarriersService {
@@ -85,6 +100,8 @@ export class BarriersService {
         c.name AS category_name,
         s.code AS status_code,
         s.name AS status_name,
+        ${removalVotes(sql`b.id`)} AS removal_votes,
+        ${RESOLUTION_VOTE_THRESHOLD}::int AS resolution_vote_threshold,
         ST_Y(b.location::geometry) AS lat,
         ST_X(b.location::geometry) AS lng
       FROM barriers b
@@ -134,6 +151,8 @@ export class BarriersService {
         c.name AS category_name,
         s.code AS status_code,
         s.name AS status_name,
+        ${removalVotes(sql`b.id`)} AS removal_votes,
+        ${RESOLUTION_VOTE_THRESHOLD}::int AS resolution_vote_threshold,
         ST_Y(b.location::geometry) AS lat,
         ST_X(b.location::geometry) AS lng
       FROM barriers b
@@ -268,6 +287,19 @@ export class BarriersService {
         throw new ConflictException(
           'Ta bariera została już oznaczona jako rozwiązana.',
         );
+      }
+
+      if (action === 'RESOLVED') {
+        const [result] = (
+          await tx.execute(sql`
+          SELECT ${removalVotes(sql`${barrierId}::uuid`)} AS count
+        `)
+        ).rows;
+        if (Number(result?.count ?? 0) < RESOLUTION_VOTE_THRESHOLD) {
+          throw new ConflictException(
+            'Do rozwiązania bariery potrzeba co najmniej trzech głosów „Nie ma już”.',
+          );
+        }
       }
 
       const [vote] = await tx
