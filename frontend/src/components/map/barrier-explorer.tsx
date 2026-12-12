@@ -25,6 +25,7 @@ import {
   uploadFile,
   type BarrierCategory,
   type BarrierNearby,
+  type MyRole,
   type VerificationAction,
 } from "@/lib/api";
 import { MapSearchBar } from "@/components/map/map-search-bar";
@@ -101,7 +102,6 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   /** Yanosik-style: map first, panel collapsed until needed */
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [mapFocusKey, setMapFocusKey] = useState(0);
-  const [canModerate, setCanModerate] = useState(false);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [searchPlace, setSearchPlace] = useState<
     (Point & { label: string }) | null
@@ -110,7 +110,16 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const sheetDragMoved = useRef(false);
   const didAutoLocate = useRef(false);
   const mapViewRef = useRef<Point>(BYDGOSZCZ);
-  const [primaryRoleCode, setPrimaryRoleCode] = useState<string | null>(null);
+  const userId = session?.user.id;
+  const [assignment, setAssignment] = useState<{
+    userId: string;
+    roles: MyRole[];
+  }>();
+  const myRoles =
+    assignment?.userId === userId ? (assignment?.roles ?? []) : [];
+  const canAdmin = myRoles.some((role) => role.code === "ADMIN");
+  const canModerate = myRoles.some((role) => role.code === "VOLUNTEER");
+  const primaryRoleCode = myRoles.find((role) => role.isPrimary)?.code ?? null;
 
   const planner = useRoutePlanner(coords, primaryRoleCode);
   const proximity = useBarrierProximity(
@@ -138,29 +147,19 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   }
 
   useEffect(() => {
-    if (!session?.user) {
-      setCanModerate(false);
-      setPrimaryRoleCode(null);
-      return;
-    }
+    if (!userId) return;
     let active = true;
     getMyRoles()
       .then((roles) => {
-        if (!active) return;
-        setCanModerate(roles.some((r) => r.code === "VOLUNTEER"));
-        setPrimaryRoleCode(
-          roles.find((r) => r.isPrimary)?.code ?? roles[0]?.code ?? null,
-        );
+        if (active) setAssignment({ userId, roles });
       })
       .catch(() => {
-        if (!active) return;
-        setCanModerate(false);
-        setPrimaryRoleCode(null);
+        if (active) setAssignment({ userId, roles: [] });
       });
     return () => {
       active = false;
     };
-  }, [session?.user]);
+  }, [userId]);
 
   useEffect(() => {
     getCategories()
@@ -570,6 +569,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
     return (
       <ListLayout
         sessionEmail={session?.user?.email}
+        canAdmin={canAdmin}
         onSignOut={async () => {
           await authClient.signOut();
           router.replace("/logowanie");
@@ -707,6 +707,14 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
           >
             <List className="size-5" aria-hidden />
           </Link>
+          {canAdmin && (
+            <Link
+              href="/admin"
+              className="rounded-md bg-background px-3 py-2 text-sm font-medium underline underline-offset-4"
+            >
+              Panel admina
+            </Link>
+          )}
           <Link
             href="/profil"
             className="inline-flex size-11 items-center justify-center rounded-full border border-border/80 bg-background text-foreground shadow-md focus-visible:ring-2 focus-visible:ring-ring"
@@ -911,7 +919,6 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         id="map-sheet"
         tabIndex={-1}
         aria-label="Panel mapy"
-        aria-expanded={sheetExpanded}
         aria-hidden={isPicking || undefined}
         className={`absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-2xl border border-border border-b-0 bg-background shadow-[0_-8px_30px_rgba(0,0,0,0.18)] transition-[max-height,transform,opacity] duration-200 ${
           isPicking
@@ -1478,6 +1485,7 @@ function BarrierDetailPanel({
 
 function ListLayout({
   sessionEmail,
+  canAdmin,
   onSignOut,
   areaInput,
   setAreaInput,
@@ -1504,6 +1512,7 @@ function ListLayout({
   voiceBusyId,
 }: {
   sessionEmail?: string | null;
+  canAdmin: boolean;
   onSignOut: () => Promise<void>;
   areaInput: string;
   setAreaInput: (v: string) => void;
@@ -1552,6 +1561,14 @@ function ListLayout({
           </Link>
           {sessionEmail ? (
             <>
+              {canAdmin && (
+                <Link
+                  href="/admin"
+                  className="rounded-md bg-background px-3 py-2 text-sm font-medium underline underline-offset-4"
+                >
+                  Panel admina
+                </Link>
+              )}
               <Link
                 href="/profil"
                 className="min-h-11 inline-flex items-center text-sm underline underline-offset-4"
