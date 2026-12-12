@@ -40,26 +40,6 @@ export type CreateVerificationInput = {
 
 const DUPLICATE_RADIUS_METERS = 10;
 
-/** Walk Drizzle/pg error chain for Postgres SQLSTATE (e.g. 23505 unique). */
-function pgErrorCode(error: unknown): string {
-  let current: unknown = error;
-  for (let i = 0; i < 6 && current; i++) {
-    if (typeof current === 'object' && current !== null) {
-      if (
-        'code' in current &&
-        typeof (current as { code?: unknown }).code === 'string'
-      ) {
-        return (current as { code: string }).code;
-      }
-      current =
-        'cause' in current ? (current as { cause?: unknown }).cause : undefined;
-      continue;
-    }
-    break;
-  }
-  return '';
-}
-
 @Injectable()
 export class BarriersService {
   constructor(@Inject(DRIZZLE) private readonly db: DrizzleDb) {}
@@ -83,9 +63,7 @@ export class BarriersService {
     }
 
     const statusFilter =
-      statusCode && statusCode.trim()
-        ? statusCode.trim().toUpperCase()
-        : null;
+      statusCode && statusCode.trim() ? statusCode.trim().toUpperCase() : null;
 
     if (
       statusFilter &&
@@ -126,7 +104,7 @@ export class BarriersService {
     return result.rows;
   }
 
-  /** Demo moderation: only VOLUNTEER profile may confirm / deny / resolve. */
+  /** Final moderation requires a volunteer role. */
   async assertVolunteer(userId: string) {
     const [row] = await this.db
       .select({ code: roles.code })
@@ -193,7 +171,9 @@ export class BarriersService {
       throw new BadRequestException('lat and lng are required numbers');
     }
     if (isTemporary && !expiresAt) {
-      throw new BadRequestException('expiresAt is required when isTemporary=true');
+      throw new BadRequestException(
+        'expiresAt is required when isTemporary=true',
+      );
     }
 
     const [category] = await this.db
@@ -261,90 +241,67 @@ export class BarriersService {
   }
 
   async createVerification(input: CreateVerificationInput) {
-    const { barrierId, userId, action, note = null, photoStorageKey = null } =
-      input;
+    const {
+      barrierId,
+      userId,
+      action,
+      note = null,
+      photoStorageKey = null,
+    } = input;
 
     if (!userId) {
       throw new BadRequestException('Authentication required');
     }
 
-    await this.assertVolunteer(userId);
-    await this.getById(barrierId);
+    if (action === 'RESOLVED' || photoStorageKey) {
+      await this.assertVolunteer(userId);
+    }
 
-    try {
-      const [row] = await this.db
+    return this.db.transaction(async (tx) => {
+      const [barrier] = await tx
+        .select({ id: barriers.id, deactivatedAt: barriers.deactivatedAt })
+        .from(barriers)
+        .where(eq(barriers.id, barrierId))
+        .for('update');
+      if (!barrier) throw new NotFoundException('Barrier not found');
+      if (barrier.deactivatedAt) {
+        throw new ConflictException(
+          'Ta bariera została już oznaczona jako rozwiązana.',
+        );
+      }
+
+      const [vote] = await tx
         .insert(barrierVerifications)
-        .values({
-          barrierId,
-          userId,
-          action,
-          note,
-          photoStorageKey,
+        .values({ barrierId, userId, action, note, photoStorageKey })
+        .onConflictDoUpdate({
+          target: [
+            barrierVerifications.barrierId,
+            barrierVerifications.userId,
+            barrierVerifications.action,
+          ],
+          set: {
+            createdAt: sql`clock_timestamp()`,
+            ...(note !== null ? { note } : {}),
+            ...(photoStorageKey !== null ? { photoStorageKey } : {}),
+          },
         })
         .returning();
 
-      if (action === 'CONFIRM') {
-        const [confirmed] = await this.db
-          .select()
-          .from(barrierStatuses)
-          .where(eq(barrierStatuses.code, 'CONFIRMED'))
-          .limit(1);
-        if (confirmed) {
-          await this.db
-            .update(barriers)
-            .set({
-              statusId: confirmed.id,
-              confirmedAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .where(eq(barriers.id, barrierId));
-        }
-      }
-
       if (action === 'RESOLVED') {
-        const [resolved] = await this.db
-          .select()
+        const [resolved] = await tx
+          .select({ id: barrierStatuses.id })
           .from(barrierStatuses)
-          .where(eq(barrierStatuses.code, 'RESOLVED'))
-          .limit(1);
-        if (resolved) {
-          await this.db
-            .update(barriers)
-            .set({
-              statusId: resolved.id,
-              deactivatedAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .where(eq(barriers.id, barrierId));
-        }
+          .where(eq(barrierStatuses.code, 'RESOLVED'));
+        if (!resolved)
+          throw new ConflictException('Brakuje statusu Rozwiązana.');
+        const now = new Date();
+        await tx
+          .update(barriers)
+          .set({ statusId: resolved.id, deactivatedAt: now, updatedAt: now })
+          .where(eq(barriers.id, barrierId));
       }
-
-      if (action === 'DENY') {
-        const [disputed] = await this.db
-          .select()
-          .from(barrierStatuses)
-          .where(eq(barrierStatuses.code, 'DISPUTED'))
-          .limit(1);
-        if (disputed) {
-          await this.db
-            .update(barriers)
-            .set({
-              statusId: disputed.id,
-              updatedAt: new Date(),
-            })
-            .where(eq(barriers.id, barrierId));
-        }
-      }
-
-      return row;
-    } catch (error: unknown) {
-      if (pgErrorCode(error) === '23505') {
-        throw new ConflictException(
-          'Już zapisałeś tę akcję weryfikacji dla tej bariery.',
-        );
-      }
-      throw error;
-    }
+      return vote;
+    });
   }
 
   listVerifications(barrierId: string) {

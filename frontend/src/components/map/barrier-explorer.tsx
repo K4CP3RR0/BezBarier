@@ -399,7 +399,8 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setReportMessage("Zaloguj się, żeby zgłosić barierę.");
       return;
     }
-    const point = reportPoint ?? (reportInput ? parsePoint(reportInput) : null) ?? coords;
+    const point =
+      reportPoint ?? (reportInput ? parsePoint(reportInput) : null) ?? coords;
     if (!point) {
       setReportFailed(true);
       setReportMessage("Wskaż miejsce na mapie albo podaj współrzędne.");
@@ -549,10 +550,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const pickHint =
     "Przesuń mapę tak, by krzyżyk trafił w punkt — albo stuknij mapę.";
 
-  const statusBanner =
-    isPicking
-      ? null
-      : gpsMessage || actionMessage || error;
+  const statusBanner = isPicking ? null : gpsMessage || actionMessage || error;
 
   if (listOnly) {
     return (
@@ -1194,7 +1192,9 @@ function BarrierListPanel({
               <span className="line-clamp-2 text-sm text-foreground/85">
                 {b.description}
               </span>
-              <span className="text-xs text-foreground/80">{b.status_name}</span>
+              <span className="text-xs text-foreground/80">
+                {b.status_name}
+              </span>
             </button>
           </li>
         ))}
@@ -1397,7 +1397,10 @@ function BarrierDetailPanel({
               </span>
             ) : null}
             {onRoute ? (
-              <span className="font-semibold text-orange-800"> · na trasie</span>
+              <span className="font-semibold text-orange-800">
+                {" "}
+                · na trasie
+              </span>
             ) : null}
           </p>
         </div>
@@ -1417,84 +1420,20 @@ function BarrierDetailPanel({
         {Number(barrier.lat).toFixed(5)}, {Number(barrier.lng).toFixed(5)}
       </p>
 
-      {session && canModerate ? (
-        <div className="space-y-3 border-t border-border pt-3">
-          <p className="text-sm font-medium text-foreground">Moderacja</p>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                ["CONFIRM", "Potwierdź", barrier.status_code === "CONFIRMED"],
-                ["DENY", "Odrzuć", barrier.status_code === "DISPUTED"],
-                ["RESOLVED", "Usunięta", barrier.status_code === "RESOLVED"],
-              ] as const
-            ).map(([action, label, done]) => (
-              <Button
-                key={action}
-                type="button"
-                size="sm"
-                className="min-h-11"
-                variant={action === "DENY" ? "outline" : "default"}
-                disabled={
-                  done || actionBusyId === `${barrier.id}:${action}`
-                }
-                onClick={() => onVerify(barrier.id, action)}
-              >
-                {actionBusyId === `${barrier.id}:${action}`
-                  ? "…"
-                  : done
-                    ? `${label} ✓`
-                    : label}
-              </Button>
-            ))}
-          </div>
-          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-            Potwierdź ze zdjęciem
-            <input
-              type="file"
-              accept="image/*"
-              className="text-sm"
-              disabled={
-                photoBusyId === barrier.id ||
-                barrier.status_code === "CONFIRMED"
-              }
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                void onPhotoConfirm(barrier.id, file);
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-            Notatka
-            <input
-              className="bb-field"
-              value={voiceText}
-              onChange={(e) => setVoiceText(e.target.value)}
-              placeholder="Tekst z rozpoznania mowy"
-            />
-          </label>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="min-h-11"
-            disabled={voiceBusy}
-            onClick={onVoiceNote}
-          >
-            {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
-          </Button>
-        </div>
-      ) : null}
-
-      {session && !canModerate ? (
-        <p className="border-t border-border pt-3 text-sm text-foreground/85" role="status">
-          Weryfikacja jest dostępna dla profilu wolontariusza (ustaw w{" "}
-          <Link href="/profil" className="font-medium underline underline-offset-4">
-            profilu
-          </Link>
-          ).
-        </p>
-      ) : null}
+      {session && (
+        <BarrierActions
+          barrier={barrier}
+          canModerate={canModerate}
+          onVerify={onVerify}
+          actionBusyId={actionBusyId}
+          onPhotoConfirm={onPhotoConfirm}
+          photoBusyId={photoBusyId}
+          voiceText={voiceText}
+          setVoiceText={setVoiceText}
+          onVoiceNote={onVoiceNote}
+          voiceBusy={voiceBusy}
+        />
+      )}
     </div>
   );
 }
@@ -1678,11 +1617,14 @@ function ListLayout({
                     </span>
                   ) : null}
                 </span>
-                <p className="mt-1 text-sm text-foreground/85">{b.description}</p>
+                <p className="mt-1 text-sm text-foreground/85">
+                  {b.description}
+                </p>
               </button>
-              {session && canModerate && selectedId === b.id ? (
+              {session && selectedId === b.id ? (
                 <BarrierActions
                   barrier={b}
+                  canModerate={canModerate}
                   onVerify={onVerify}
                   actionBusyId={actionBusyId}
                   onPhotoConfirm={onPhotoConfirm}
@@ -1695,18 +1637,6 @@ function ListLayout({
                   voiceBusy={voiceBusyId === b.id}
                 />
               ) : null}
-              {session && !canModerate && selectedId === b.id ? (
-                <p className="mt-2 text-sm text-foreground/85" role="status">
-                  Weryfikacja wymaga profilu wolontariusza (
-                  <Link
-                    href="/profil"
-                    className="font-medium underline underline-offset-4"
-                  >
-                    zmień w profilu
-                  </Link>
-                  ).
-                </p>
-              ) : null}
             </li>
           ))}
         </ul>
@@ -1717,6 +1647,7 @@ function ListLayout({
 
 function BarrierActions({
   barrier,
+  canModerate,
   onVerify,
   actionBusyId,
   onPhotoConfirm,
@@ -1727,6 +1658,7 @@ function BarrierActions({
   voiceBusy,
 }: {
   barrier: BarrierNearby;
+  canModerate: boolean;
   onVerify: (id: string, action: VerificationAction) => void;
   actionBusyId: string | null;
   onPhotoConfirm: (id: string, file: File | null | undefined) => void;
@@ -1741,59 +1673,72 @@ function BarrierActions({
       <div className="flex flex-wrap gap-2">
         {(
           [
-            ["CONFIRM", "Potwierdź", barrier.status_code === "CONFIRMED"],
-            ["DENY", "Odrzuć", barrier.status_code === "DISPUTED"],
-            ["RESOLVED", "Usunięta", barrier.status_code === "RESOLVED"],
+            ["CONFIRM", "Potwierdź, że jest"],
+            ["DENY", "Nie ma już"],
           ] as const
-        ).map(([action, label, done]) => (
+        ).map(([action, label]) => (
           <Button
             key={action}
-            className="min-h-11"
             type="button"
             size="sm"
+            className="min-h-11"
             variant={action === "DENY" ? "outline" : "default"}
-            disabled={done || actionBusyId === `${barrier.id}:${action}`}
+            disabled={
+              actionBusyId !== null || barrier.status_code === "RESOLVED"
+            }
             onClick={() => onVerify(barrier.id, action)}
           >
-            {actionBusyId === `${barrier.id}:${action}`
-              ? "…"
-              : done
-                ? `${label} ✓`
-                : label}
+            {actionBusyId === `${barrier.id}:${action}` ? "Zapisuję…" : label}
           </Button>
         ))}
+        {canModerate && barrier.status_code !== "RESOLVED" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            disabled={actionBusyId !== null}
+            onClick={() => onVerify(barrier.id, "RESOLVED")}
+          >
+            Oznacz jako rozwiązaną
+          </Button>
+        )}
       </div>
-      <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-        Potwierdź ze zdjęciem
-        <input
-          type="file"
-          accept="image/*"
-          disabled={photoBusyId === barrier.id}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            void onPhotoConfirm(barrier.id, file);
-          }}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-        Notatka
-        <input
-          className="bb-field"
-          value={voiceText}
-          onChange={(e) => setVoiceText(e.target.value)}
-        />
-      </label>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        className="min-h-11"
-        disabled={voiceBusy}
-        onClick={onVoiceNote}
-      >
-        {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
-      </Button>
+      {canModerate && barrier.status_code !== "RESOLVED" && (
+        <>
+          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+            Potwierdź ze zdjęciem
+            <input
+              type="file"
+              accept="image/*"
+              disabled={photoBusyId === barrier.id}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                void onPhotoConfirm(barrier.id, file);
+              }}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+            Notatka
+            <input
+              className="bb-field"
+              value={voiceText}
+              onChange={(e) => setVoiceText(e.target.value)}
+            />
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="min-h-11"
+            disabled={voiceBusy}
+            onClick={onVoiceNote}
+          >
+            {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
+          </Button>
+        </>
+      )}
     </div>
   );
 }
