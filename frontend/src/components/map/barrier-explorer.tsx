@@ -1,5 +1,6 @@
 "use client";
 
+import { BarrierNavigationAlert } from "@/components/map/barrier-navigation-alert";
 import { PlaceField } from "@/components/map/place-field";
 import { BarriersMapDynamic } from "@/components/map/barriers-map-dynamic";
 import { RoutePlannerForm } from "@/components/map/route-planner-form";
@@ -114,6 +115,8 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const planner = useRoutePlanner(coords, primaryRoleCode);
   const proximity = useBarrierProximity(
     listOnly ? null : (session?.user.id ?? null),
+    planner.route,
+    !sheetExpanded && !planner.picking && !reportPick && !searchPlace,
   );
   const nearRoute = useMemo(
     () => barriersNearRoute(barriers, planner.route, 45),
@@ -821,76 +824,28 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         </div>
       ) : null}
 
-      {proximity.alert && (
-        <aside
-          aria-labelledby="nearby-barrier-heading"
-          className="absolute inset-x-3 top-32 z-[32] mx-auto max-w-md rounded-xl border border-border bg-background p-4 text-foreground shadow-lg sm:inset-x-5"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div role="status" aria-live="polite">
-              <h2
-                id="nearby-barrier-heading"
-                className="font-heading text-lg font-semibold"
-              >
-                Bariera w pobliżu
-              </h2>
-              <p className="text-sm font-medium">
-                {proximity.alert.barrier.category_name} · około{" "}
-                {Math.round(proximity.alert.distance)} m
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-lg"
-              aria-label="Zamknij powiadomienie"
-              onClick={proximity.dismiss}
-            >
-              <X aria-hidden />
-            </Button>
-          </div>
-          <p className="mt-1 line-clamp-3 text-sm">
-            {proximity.alert.barrier.description}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {(
-              [
-                ["CONFIRM", "Potwierdź"],
-                ["DENY", "Nie ma"],
-              ] as const
-            ).map(([action, label]) => (
-              <Button
-                key={action}
-                type="button"
-                size="lg"
-                variant={action === "DENY" ? "outline" : "default"}
-                disabled={actionBusyId !== null}
-                onClick={async () => {
-                  const current = proximity.alert;
-                  if (current && (await onVerify(current.barrier.id, action)))
-                    proximity.dismiss();
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              onClick={() => {
-                const current = proximity.alert;
-                if (!current) return;
-                setProximityDetail(current.barrier);
-                planner.setPicking(null);
-                openBarrier(current.barrier.id);
+      {proximity.alert && !sheetExpanded && !isPicking && !searchPlace && (
+        <div className="pointer-events-none absolute inset-x-3 top-32 z-[32] mx-auto max-w-[25rem] sm:inset-x-5 sm:mx-0">
+          <BarrierNavigationAlert
+            key={proximity.alert.barrier.id}
+            alert={proximity.alert}
+            busy={actionBusyId !== null}
+            onDismiss={proximity.dismiss}
+            onVote={async (action) => {
+              const current = proximity.alert;
+              if (current && (await onVerify(current.barrier.id, action)))
                 proximity.dismiss();
-              }}
-            >
-              Szczegóły
-            </Button>
-          </div>
-        </aside>
+            }}
+            onDetails={() => {
+              const current = proximity.alert;
+              if (!current) return;
+              setProximityDetail(current.barrier);
+              planner.setPicking(null);
+              openBarrier(current.barrier.id);
+              proximity.dismiss();
+            }}
+          />
+        </div>
       )}
 
       {statusBanner && !searchPlace ? (

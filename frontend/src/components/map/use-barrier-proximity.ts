@@ -1,19 +1,80 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { getNearbyBarriers, type BarrierNearby } from "@/lib/api";
-import { haversineMeters } from "@/lib/route-proximity";
-import type { Point } from "@/lib/walking-route";
+import { haversineMeters, projectToRoute } from "@/lib/route-proximity";
+import type { Point, WalkingRoute } from "@/lib/walking-route";
 
-const ALERT_RADIUS = 50;
-const LOOKUP_RADIUS = 120;
+const ALERT_RADIUS = 100;
+const LOOKUP_RADIUS = 160;
+const MAX_GPS_ERROR = 35;
+const ROUTE_CORRIDOR = 20;
+const ALERT_PAUSE = 15_000;
 const REFRESH_INTERVAL = 30_000;
 
-type NearbyAlert = { barrier: BarrierNearby; distance: number };
+export type NearbyAlert = {
+  barrier: BarrierNearby;
+  distance: number;
+  kind: "ahead" | "nearby";
+};
 
-export function useBarrierProximity(accountId: string | null) {
-  const [alert, setAlert] = useState<NearbyAlert | null>(null);
-  const showing = useRef<string | null>(null);
+export function useBarrierProximity(
+  accountId: string | null,
+  route: WalkingRoute | null,
+  canShow: boolean,
+) {
+  const [entry, setEntry] = useState<{
+    accountId: string;
+    alert: NearbyAlert;
+  } | null>(null);
+  const showing = useRef<BarrierNearby | null>(null);
+  const nextAlertAt = useRef(0);
+  const evaluate = useEffectEvent(
+    (latest: Point, candidates: BarrierNearby[], seen: Set<string>) => {
+      if (!canShow && !showing.current) return null;
+      const position = route && projectToRoute(latest, route);
+      const following =
+        position && position.offset <= ROUTE_CORRIDOR ? position : null;
+      let closest: NearbyAlert | null = null;
+      for (const barrier of candidates) {
+        if (
+          (seen.has(barrier.id) && showing.current?.id !== barrier.id) ||
+          barrier.status_code === "RESOLVED" ||
+          (barrier.expires_at && Date.parse(barrier.expires_at) <= Date.now())
+        )
+          continue;
+        const point = { lat: Number(barrier.lat), lng: Number(barrier.lng) };
+        const direct = haversineMeters(latest, point);
+        if (!Number.isFinite(direct) || direct > ALERT_RADIUS) continue;
+        const projected =
+          following && route ? projectToRoute(point, route) : null;
+        const ahead =
+          projected && following && projected.offset <= ROUTE_CORRIDOR
+            ? projected.progress - following.progress
+            : null;
+        if (ahead !== null && ahead < -10) continue;
+        if (ahead !== null && ahead > ALERT_RADIUS) continue;
+        const onApproach = ahead !== null && ahead >= 10;
+        const kind = onApproach ? "ahead" : "nearby";
+        // When following a route, side streets only interrupt for very close barriers.
+        if (following && kind === "nearby" && direct > 30) continue;
+        const candidate: NearbyAlert = {
+          barrier,
+          distance: onApproach ? ahead : direct,
+          kind,
+        };
+        if (showing.current?.id === barrier.id) return candidate;
+        if (
+          !closest ||
+          (candidate.kind === closest.kind &&
+            candidate.distance < closest.distance) ||
+          (candidate.kind === "ahead" && closest.kind === "nearby")
+        )
+          closest = candidate;
+      }
+      return showing.current ? null : closest;
+    },
+  );
 
   useEffect(() => {
     if (!accountId || !navigator.geolocation) return;
@@ -35,41 +96,39 @@ export function useBarrierProximity(accountId: string | null) {
     }
 
     function showClosest() {
-      if (!active || !latest || showing.current) return;
-      let closest: NearbyAlert | null = null;
-      for (const barrier of candidates) {
-        if (
-          seen.has(barrier.id) ||
-          barrier.status_code === "RESOLVED" ||
-          (barrier.expires_at && Date.parse(barrier.expires_at) <= Date.now())
-        )
-          continue;
-        const distance = haversineMeters(latest, {
-          lat: Number(barrier.lat),
-          lng: Number(barrier.lng),
-        });
-        if (
-          distance <= ALERT_RADIUS &&
-          (!closest || distance < closest.distance)
-        ) {
-          closest = { barrier, distance };
+      if (
+        !active ||
+        !latest ||
+        (!showing.current && Date.now() < nextAlertAt.current)
+      )
+        return;
+      const closest = evaluate(latest, candidates, seen);
+      if (!closest) {
+        if (showing.current) {
+          showing.current = null;
+          nextAlertAt.current = Date.now() + ALERT_PAUSE;
+          setEntry(null);
         }
+        return;
       }
-      if (!closest) return;
+      if (showing.current) {
+        setEntry({ accountId: accountId!, alert: closest });
+        return;
+      }
       seen.add(closest.barrier.id);
-      showing.current = closest.barrier.id;
+      showing.current = closest.barrier;
       try {
         sessionStorage.setItem(key, JSON.stringify([...seen]));
       } catch {
         // Storage is optional.
       }
-      setAlert(closest);
+      setEntry({ accountId: accountId!, alert: closest });
     }
 
     const watch = navigator.geolocation.watchPosition(
       async ({ coords }) => {
         if (!active) return;
-        if (coords.accuracy > ALERT_RADIUS) {
+        if (coords.accuracy > MAX_GPS_ERROR) {
           latest = null;
           return;
         }
@@ -117,8 +176,12 @@ export function useBarrierProximity(accountId: string | null) {
 
   function dismiss() {
     showing.current = null;
-    setAlert(null);
+    nextAlertAt.current = Date.now() + ALERT_PAUSE;
+    setEntry(null);
   }
 
-  return { alert, dismiss };
+  return {
+    alert: entry?.accountId === accountId ? (entry?.alert ?? null) : null,
+    dismiss,
+  };
 }
