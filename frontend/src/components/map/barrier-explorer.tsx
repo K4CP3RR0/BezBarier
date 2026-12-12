@@ -3,6 +3,7 @@
 import { PlaceField } from "@/components/map/place-field";
 import { BarriersMapDynamic } from "@/components/map/barriers-map-dynamic";
 import { RoutePlannerForm } from "@/components/map/route-planner-form";
+import { useBarrierProximity } from "@/components/map/use-barrier-proximity";
 import { useRoutePlanner } from "@/components/map/use-route-planner";
 import { StatusLine } from "@/components/ui/status-line";
 import { RequireAuth } from "@/require-auth";
@@ -91,6 +92,9 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const [voiceTextById, setVoiceTextById] = useState<Record<string, string>>(
     {},
   );
+  const [proximityDetail, setProximityDetail] = useState<BarrierNearby | null>(
+    null,
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetMode>("route");
   /** Yanosik-style: map first, panel collapsed until needed */
@@ -108,11 +112,16 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const [primaryRoleCode, setPrimaryRoleCode] = useState<string | null>(null);
 
   const planner = useRoutePlanner(coords, primaryRoleCode);
+  const proximity = useBarrierProximity(
+    listOnly ? null : (session?.user.id ?? null),
+  );
   const nearRoute = useMemo(
     () => barriersNearRoute(barriers, planner.route, 45),
     [barriers, planner.route],
   );
-  const selected = barriers.find((b) => b.id === selectedId) ?? null;
+  const selected =
+    barriers.find((b) => b.id === selectedId) ??
+    (proximityDetail?.id === selectedId ? proximityDetail : null);
   const listedBarriers = useMemo(() => {
     if (!pendingOnly) return barriers;
     return barriers.filter((b) => b.status_code === "REPORTED");
@@ -450,14 +459,15 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   async function onVerify(barrierId: string, action: VerificationAction) {
     if (!session?.user) {
       setError("Zaloguj się, żeby weryfikować bariery.");
-      return;
+      return false;
     }
     setActionBusyId(`${barrierId}:${action}`);
     setError(null);
     try {
       await createVerification(barrierId, { action });
       setActionMessage("Zapisano weryfikację.");
-      await refreshBarriers(center.lat, center.lng);
+      void refreshBarriers(center.lat, center.lng).catch(() => undefined);
+      return true;
     } catch (err) {
       const status =
         err && typeof err === "object" && "status" in err
@@ -470,6 +480,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
             ? err.message
             : "Nie udało się zapisać weryfikacji",
       );
+      return false;
     } finally {
       setActionBusyId(null);
     }
@@ -809,6 +820,78 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
           </div>
         </div>
       ) : null}
+
+      {proximity.alert && (
+        <aside
+          aria-labelledby="nearby-barrier-heading"
+          className="absolute inset-x-3 top-32 z-[32] mx-auto max-w-md rounded-xl border border-border bg-background p-4 text-foreground shadow-lg sm:inset-x-5"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div role="status" aria-live="polite">
+              <h2
+                id="nearby-barrier-heading"
+                className="font-heading text-lg font-semibold"
+              >
+                Bariera w pobliżu
+              </h2>
+              <p className="text-sm font-medium">
+                {proximity.alert.barrier.category_name} · około{" "}
+                {Math.round(proximity.alert.distance)} m
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              aria-label="Zamknij powiadomienie"
+              onClick={proximity.dismiss}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+          <p className="mt-1 line-clamp-3 text-sm">
+            {proximity.alert.barrier.description}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {(
+              [
+                ["CONFIRM", "Potwierdź"],
+                ["DENY", "Nie ma"],
+              ] as const
+            ).map(([action, label]) => (
+              <Button
+                key={action}
+                type="button"
+                size="lg"
+                variant={action === "DENY" ? "outline" : "default"}
+                disabled={actionBusyId !== null}
+                onClick={async () => {
+                  const current = proximity.alert;
+                  if (current && (await onVerify(current.barrier.id, action)))
+                    proximity.dismiss();
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() => {
+                const current = proximity.alert;
+                if (!current) return;
+                setProximityDetail(current.barrier);
+                planner.setPicking(null);
+                openBarrier(current.barrier.id);
+                proximity.dismiss();
+              }}
+            >
+              Szczegóły
+            </Button>
+          </div>
+        </aside>
+      )}
 
       {statusBanner && !searchPlace ? (
         <p
