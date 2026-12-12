@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   Post,
+  ParseUUIDPipe,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -52,10 +53,7 @@ export class BarriersController {
 
   @Post('barriers')
   @UseGuards(AuthGuard)
-  create(
-    @Session() session: UserSession,
-    @Body() body: CreateBarrierDto,
-  ) {
+  create(@Session() session: UserSession, @Body() body: CreateBarrierDto) {
     return this.barriers.create({
       ...body,
       userId: session.user.id,
@@ -70,14 +68,14 @@ export class BarriersController {
   @Post('barriers/:id/verifications')
   @UseGuards(AuthGuard)
   createVerification(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Session() session: UserSession,
     @Body() body: CreateVerificationDto,
   ) {
     return this.barriers.createVerification({
+      ...body,
       barrierId: id,
       userId: session.user.id,
-      ...body,
     });
   }
 }

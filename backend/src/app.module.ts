@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from '@thallesp/nestjs-better-auth';
+import { AdminController } from './admin/admin.controller.js';
+import { AdminGuard } from './admin/admin.guard.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { auth } from './auth/auth.js';
@@ -27,7 +29,7 @@ import { UsersModule } from './users/users.module.js';
     UploadsModule,
     VoiceNotesModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  controllers: [AppController, AdminController],
+  providers: [AppService, AdminGuard],
 })
 export class AppModule {}

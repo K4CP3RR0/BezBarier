@@ -1,14 +1,12 @@
 import 'dotenv/config';
-import { betterAuth } from 'better-auth';
+import { APIError, betterAuth } from 'better-auth';
+import { eq } from 'drizzle-orm';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { Resend } from 'resend';
 import * as schema from '../database/schema.js';
-import {
-  buildAuthEmail,
-  type AuthEmailKind,
-} from './email-templates.js';
+import { buildAuthEmail, type AuthEmailKind } from './email-templates.js';
 
 // Load .env before this Pool — auth.ts is imported before ConfigModule runs.
 const pool = new Pool({
@@ -53,7 +51,10 @@ const frontendOrigin = (() => {
 })();
 
 /** Shared parent domain for sibling subdomains (prod); skip on localhost. */
-function sharedCookieDomain(authUrl: string, frontUrl: string): string | undefined {
+function sharedCookieDomain(
+  authUrl: string,
+  frontUrl: string,
+): string | undefined {
   try {
     const authHost = new URL(authUrl).hostname;
     const frontHost = new URL(frontUrl).hostname;
@@ -94,10 +95,14 @@ function ensureFrontendCallback(url: string, fallbackPath: string): string {
             decoded && decoded !== '/' ? decoded : fallbackPath,
             `${frontendOrigin}/`,
           ).toString();
-    const allowed = trustedOrigins.some((origin) => absolute.startsWith(origin));
+    const allowed = trustedOrigins.some((origin) =>
+      absolute.startsWith(origin),
+    );
     parsed.searchParams.set(
       'callbackURL',
-      allowed ? absolute : new URL(fallbackPath, `${frontendOrigin}/`).toString(),
+      allowed
+        ? absolute
+        : new URL(fallbackPath, `${frontendOrigin}/`).toString(),
     );
     return parsed.toString();
   } catch {
@@ -157,6 +162,23 @@ export const auth = betterAuth({
         },
       }
     : undefined,
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session) => {
+          const [ban] = await db
+            .select({ id: schema.accountBans.userId })
+            .from(schema.accountBans)
+            .where(eq(schema.accountBans.userId, session.userId));
+          if (ban) {
+            throw new APIError('FORBIDDEN', {
+              message: 'To konto jest zablokowane.',
+            });
+          }
+        },
+      },
+    },
+  },
   emailAndPassword: {
     enabled: true,
     sendResetPassword: async ({ user, url }) => {
