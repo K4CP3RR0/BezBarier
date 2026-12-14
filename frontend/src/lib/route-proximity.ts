@@ -19,26 +19,45 @@ export function haversineMeters(a: Point, b: Point): number {
   return 2 * EARTH_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function distToSegmentMeters(p: Point, a: Point, b: Point): number {
+function projectToSegment(p: Point, a: Point, b: Point) {
   // Local equirectangular projection around p for short city segments.
-  const x = (lng: number, lat: number) =>
+  const x = (lng: number) =>
     toRad(lng - p.lng) * Math.cos(toRad(p.lat)) * EARTH_M;
   const y = (lat: number) => toRad(lat - p.lat) * EARTH_M;
-  const px = 0;
-  const py = 0;
-  const ax = x(a.lng, a.lat);
+  const ax = x(a.lng);
   const ay = y(a.lat);
-  const bx = x(b.lng, b.lat);
+  const bx = x(b.lng);
   const by = y(b.lat);
   const dx = bx - ax;
   const dy = by - ay;
   const len2 = dx * dx + dy * dy;
-  if (len2 < 1) return haversineMeters(p, a);
-  let t = ((px - ax) * dx + (py - ay) * dy) / len2;
-  t = Math.max(0, Math.min(1, t));
-  const qx = ax + t * dx;
-  const qy = ay + t * dy;
-  return Math.hypot(px - qx, py - qy);
+  const fraction =
+    len2 === 0 ? 0 : Math.max(0, Math.min(1, (-ax * dx - ay * dy) / len2));
+  return {
+    fraction,
+    offset: Math.hypot(ax + fraction * dx, ay + fraction * dy),
+  };
+}
+
+export function projectToRoute(point: Point, route: WalkingRoute) {
+  let best: { offset: number; progress: number } | null = null;
+  let progress = 0;
+  for (let i = 1; i < route.points.length; i++) {
+    const [aLat, aLng] = route.points[i - 1];
+    const [bLat, bLng] = route.points[i];
+    const a = { lat: aLat, lng: aLng };
+    const b = { lat: bLat, lng: bLng };
+    const segment = projectToSegment(point, a, b);
+    const length = haversineMeters(a, b);
+    if (!best || segment.offset < best.offset) {
+      best = {
+        offset: segment.offset,
+        progress: progress + length * segment.fraction,
+      };
+    }
+    progress += length;
+  }
+  return best;
 }
 
 /** Barriers within `radiusM` of the walking route polyline. */
@@ -53,7 +72,7 @@ export function barriersNearRoute(
   for (const barrier of barriers) {
     const p = { lat: Number(barrier.lat), lng: Number(barrier.lng) };
     for (let i = 0; i < pts.length - 1; i++) {
-      if (distToSegmentMeters(p, pts[i], pts[i + 1]) <= radiusM) {
+      if (projectToSegment(p, pts[i], pts[i + 1]).offset <= radiusM) {
         ids.add(barrier.id);
         break;
       }

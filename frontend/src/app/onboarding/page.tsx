@@ -11,7 +11,13 @@ import { RequireAuth } from "@/require-auth";
 
 export default function OnboardingPage() {
   return (
-    <Suspense fallback={<p className="p-6" role="status">Ładowanie…</p>}>
+    <Suspense
+      fallback={
+        <p className="p-6" role="status">
+          Ładowanie…
+        </p>
+      }
+    >
       <OnboardingGate />
     </Suspense>
   );
@@ -40,13 +46,21 @@ function ProfileSelection({ next }: { next: string }) {
     Promise.all([getRoles(), getMyRoles()])
       .then(([available, assigned]) => {
         if (cancelled) return;
-        setRoles(available);
+        setRoles(
+          available.filter(
+            (role) =>
+              role.code !== "VOLUNTEER" ||
+              assigned.some((item) => item.code === role.code),
+          ),
+        );
         setSelected(assigned.find((role) => role.isPrimary)?.code ?? "");
       })
       .catch(() => {
         if (!cancelled) setError("Nie udało się wczytać profili.");
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [attempt]);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {

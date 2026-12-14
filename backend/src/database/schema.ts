@@ -1,5 +1,6 @@
 export {
   account,
+  accountBans,
   session,
   user,
   verification,

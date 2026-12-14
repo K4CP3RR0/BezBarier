@@ -91,8 +91,24 @@ export const verification = pgTable(
       withTimezone: true,
       mode: 'date',
     }).notNull(),
-    createdAt: timestamp('createdAt', { withTimezone: true, mode: 'date' }).defaultNow(),
-    updatedAt: timestamp('updatedAt', { withTimezone: true, mode: 'date' }).defaultNow(),
+    createdAt: timestamp('createdAt', {
+      withTimezone: true,
+      mode: 'date',
+    }).defaultNow(),
+    updatedAt: timestamp('updatedAt', {
+      withTimezone: true,
+      mode: 'date',
+    }).defaultNow(),
   },
   (t) => [index('verification_identifier_idx').on(t.identifier)],
 );
+
+export const accountBans = pgTable('account_bans', {
+  userId: varchar('user_id', { length: 36 })
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  reason: text('reason'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+});

@@ -1,8 +1,10 @@
 "use client";
 
+import { BarrierNavigationAlert } from "@/components/map/barrier-navigation-alert";
 import { PlaceField } from "@/components/map/place-field";
 import { BarriersMapDynamic } from "@/components/map/barriers-map-dynamic";
 import { RoutePlannerForm } from "@/components/map/route-planner-form";
+import { useBarrierProximity } from "@/components/map/use-barrier-proximity";
 import { useRoutePlanner } from "@/components/map/use-route-planner";
 import { StatusLine } from "@/components/ui/status-line";
 import { RequireAuth } from "@/require-auth";
@@ -23,6 +25,7 @@ import {
   uploadFile,
   type BarrierCategory,
   type BarrierNearby,
+  type MyRole,
   type VerificationAction,
 } from "@/lib/api";
 import { MapSearchBar } from "@/components/map/map-search-bar";
@@ -91,12 +94,14 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const [voiceTextById, setVoiceTextById] = useState<Record<string, string>>(
     {},
   );
+  const [proximityDetail, setProximityDetail] = useState<BarrierNearby | null>(
+    null,
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetMode>("route");
   /** Yanosik-style: map first, panel collapsed until needed */
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [mapFocusKey, setMapFocusKey] = useState(0);
-  const [canModerate, setCanModerate] = useState(false);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [searchPlace, setSearchPlace] = useState<
     (Point & { label: string }) | null
@@ -105,14 +110,30 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const sheetDragMoved = useRef(false);
   const didAutoLocate = useRef(false);
   const mapViewRef = useRef<Point>(BYDGOSZCZ);
-  const [primaryRoleCode, setPrimaryRoleCode] = useState<string | null>(null);
+  const userId = session?.user.id;
+  const [assignment, setAssignment] = useState<{
+    userId: string;
+    roles: MyRole[];
+  }>();
+  const myRoles =
+    assignment?.userId === userId ? (assignment?.roles ?? []) : [];
+  const canAdmin = myRoles.some((role) => role.code === "ADMIN");
+  const canModerate = myRoles.some((role) => role.code === "VOLUNTEER");
+  const primaryRoleCode = myRoles.find((role) => role.isPrimary)?.code ?? null;
 
   const planner = useRoutePlanner(coords, primaryRoleCode);
+  const proximity = useBarrierProximity(
+    listOnly ? null : (session?.user.id ?? null),
+    planner.route,
+    !sheetExpanded && !planner.picking && !reportPick && !searchPlace,
+  );
   const nearRoute = useMemo(
     () => barriersNearRoute(barriers, planner.route, 45),
     [barriers, planner.route],
   );
-  const selected = barriers.find((b) => b.id === selectedId) ?? null;
+  const selected =
+    barriers.find((b) => b.id === selectedId) ??
+    (proximityDetail?.id === selectedId ? proximityDetail : null);
   const listedBarriers = useMemo(() => {
     if (!pendingOnly) return barriers;
     return barriers.filter((b) => b.status_code === "REPORTED");
@@ -126,29 +147,19 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   }
 
   useEffect(() => {
-    if (!session?.user) {
-      setCanModerate(false);
-      setPrimaryRoleCode(null);
-      return;
-    }
+    if (!userId) return;
     let active = true;
     getMyRoles()
       .then((roles) => {
-        if (!active) return;
-        setCanModerate(roles.some((r) => r.code === "VOLUNTEER"));
-        setPrimaryRoleCode(
-          roles.find((r) => r.isPrimary)?.code ?? roles[0]?.code ?? null,
-        );
+        if (active) setAssignment({ userId, roles });
       })
       .catch(() => {
-        if (!active) return;
-        setCanModerate(false);
-        setPrimaryRoleCode(null);
+        if (active) setAssignment({ userId, roles: [] });
       });
     return () => {
       active = false;
     };
-  }, [session?.user]);
+  }, [userId]);
 
   useEffect(() => {
     getCategories()
@@ -399,7 +410,8 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       setReportMessage("Zaloguj się, żeby zgłosić barierę.");
       return;
     }
-    const point = reportPoint ?? (reportInput ? parsePoint(reportInput) : null) ?? coords;
+    const point =
+      reportPoint ?? (reportInput ? parsePoint(reportInput) : null) ?? coords;
     if (!point) {
       setReportFailed(true);
       setReportMessage("Wskaż miejsce na mapie albo podaj współrzędne.");
@@ -449,26 +461,28 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   async function onVerify(barrierId: string, action: VerificationAction) {
     if (!session?.user) {
       setError("Zaloguj się, żeby weryfikować bariery.");
-      return;
+      return false;
     }
     setActionBusyId(`${barrierId}:${action}`);
     setError(null);
     try {
       await createVerification(barrierId, { action });
       setActionMessage("Zapisano weryfikację.");
-      await refreshBarriers(center.lat, center.lng);
+      void refreshBarriers(center.lat, center.lng).catch(() => undefined);
+      return true;
     } catch (err) {
       const status =
         err && typeof err === "object" && "status" in err
           ? Number((err as { status?: number }).status)
           : 0;
       setError(
-        status === 409
+        status === 409 && action !== "RESOLVED"
           ? "Tę akcję już zapisałeś dla tej bariery."
           : err instanceof Error
             ? err.message
             : "Nie udało się zapisać weryfikacji",
       );
+      return false;
     } finally {
       setActionBusyId(null);
     }
@@ -549,15 +563,13 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
   const pickHint =
     "Przesuń mapę tak, by krzyżyk trafił w punkt — albo stuknij mapę.";
 
-  const statusBanner =
-    isPicking
-      ? null
-      : gpsMessage || actionMessage || error;
+  const statusBanner = isPicking ? null : gpsMessage || actionMessage || error;
 
   if (listOnly) {
     return (
       <ListLayout
         sessionEmail={session?.user?.email}
+        canAdmin={canAdmin}
         onSignOut={async () => {
           await authClient.signOut();
           router.replace("/logowanie");
@@ -695,6 +707,14 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
           >
             <List className="size-5" aria-hidden />
           </Link>
+          {canAdmin && (
+            <Link
+              href="/admin"
+              className="rounded-md bg-background px-3 py-2 text-sm font-medium underline underline-offset-4"
+            >
+              Panel admina
+            </Link>
+          )}
           <Link
             href="/profil"
             className="inline-flex size-11 items-center justify-center rounded-full border border-border/80 bg-background text-foreground shadow-md focus-visible:ring-2 focus-visible:ring-ring"
@@ -812,6 +832,30 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         </div>
       ) : null}
 
+      {proximity.alert && !sheetExpanded && !isPicking && !searchPlace && (
+        <div className="pointer-events-none absolute inset-x-3 top-32 z-[32] mx-auto max-w-[25rem] sm:inset-x-5 sm:mx-0">
+          <BarrierNavigationAlert
+            key={proximity.alert.barrier.id}
+            alert={proximity.alert}
+            busy={actionBusyId !== null}
+            onDismiss={proximity.dismiss}
+            onVote={async (action) => {
+              const current = proximity.alert;
+              if (current && (await onVerify(current.barrier.id, action)))
+                proximity.dismiss();
+            }}
+            onDetails={() => {
+              const current = proximity.alert;
+              if (!current) return;
+              setProximityDetail(current.barrier);
+              planner.setPicking(null);
+              openBarrier(current.barrier.id);
+              proximity.dismiss();
+            }}
+          />
+        </div>
+      )}
+
       {statusBanner && !searchPlace ? (
         <p
           role={error && statusBanner === error ? "alert" : "status"}
@@ -875,7 +919,6 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
         id="map-sheet"
         tabIndex={-1}
         aria-label="Panel mapy"
-        aria-expanded={sheetExpanded}
         aria-hidden={isPicking || undefined}
         className={`absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-t-2xl border border-border border-b-0 bg-background shadow-[0_-8px_30px_rgba(0,0,0,0.18)] transition-[max-height,transform,opacity] duration-200 ${
           isPicking
@@ -1194,7 +1237,9 @@ function BarrierListPanel({
               <span className="line-clamp-2 text-sm text-foreground/85">
                 {b.description}
               </span>
-              <span className="text-xs text-foreground/80">{b.status_name}</span>
+              <span className="text-xs text-foreground/80">
+                {b.status_name}
+              </span>
             </button>
           </li>
         ))}
@@ -1397,7 +1442,10 @@ function BarrierDetailPanel({
               </span>
             ) : null}
             {onRoute ? (
-              <span className="font-semibold text-orange-800"> · na trasie</span>
+              <span className="font-semibold text-orange-800">
+                {" "}
+                · na trasie
+              </span>
             ) : null}
           </p>
         </div>
@@ -1417,90 +1465,27 @@ function BarrierDetailPanel({
         {Number(barrier.lat).toFixed(5)}, {Number(barrier.lng).toFixed(5)}
       </p>
 
-      {session && canModerate ? (
-        <div className="space-y-3 border-t border-border pt-3">
-          <p className="text-sm font-medium text-foreground">Moderacja</p>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                ["CONFIRM", "Potwierdź", barrier.status_code === "CONFIRMED"],
-                ["DENY", "Odrzuć", barrier.status_code === "DISPUTED"],
-                ["RESOLVED", "Usunięta", barrier.status_code === "RESOLVED"],
-              ] as const
-            ).map(([action, label, done]) => (
-              <Button
-                key={action}
-                type="button"
-                size="sm"
-                className="min-h-11"
-                variant={action === "DENY" ? "outline" : "default"}
-                disabled={
-                  done || actionBusyId === `${barrier.id}:${action}`
-                }
-                onClick={() => onVerify(barrier.id, action)}
-              >
-                {actionBusyId === `${barrier.id}:${action}`
-                  ? "…"
-                  : done
-                    ? `${label} ✓`
-                    : label}
-              </Button>
-            ))}
-          </div>
-          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-            Potwierdź ze zdjęciem
-            <input
-              type="file"
-              accept="image/*"
-              className="text-sm"
-              disabled={
-                photoBusyId === barrier.id ||
-                barrier.status_code === "CONFIRMED"
-              }
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                void onPhotoConfirm(barrier.id, file);
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-            Notatka
-            <input
-              className="bb-field"
-              value={voiceText}
-              onChange={(e) => setVoiceText(e.target.value)}
-              placeholder="Tekst z rozpoznania mowy"
-            />
-          </label>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="min-h-11"
-            disabled={voiceBusy}
-            onClick={onVoiceNote}
-          >
-            {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
-          </Button>
-        </div>
-      ) : null}
-
-      {session && !canModerate ? (
-        <p className="border-t border-border pt-3 text-sm text-foreground/85" role="status">
-          Weryfikacja jest dostępna dla profilu wolontariusza (ustaw w{" "}
-          <Link href="/profil" className="font-medium underline underline-offset-4">
-            profilu
-          </Link>
-          ).
-        </p>
-      ) : null}
+      {session && (
+        <BarrierActions
+          barrier={barrier}
+          canModerate={canModerate}
+          onVerify={onVerify}
+          actionBusyId={actionBusyId}
+          onPhotoConfirm={onPhotoConfirm}
+          photoBusyId={photoBusyId}
+          voiceText={voiceText}
+          setVoiceText={setVoiceText}
+          onVoiceNote={onVoiceNote}
+          voiceBusy={voiceBusy}
+        />
+      )}
     </div>
   );
 }
 
 function ListLayout({
   sessionEmail,
+  canAdmin,
   onSignOut,
   areaInput,
   setAreaInput,
@@ -1527,6 +1512,7 @@ function ListLayout({
   voiceBusyId,
 }: {
   sessionEmail?: string | null;
+  canAdmin: boolean;
   onSignOut: () => Promise<void>;
   areaInput: string;
   setAreaInput: (v: string) => void;
@@ -1575,6 +1561,14 @@ function ListLayout({
           </Link>
           {sessionEmail ? (
             <>
+              {canAdmin && (
+                <Link
+                  href="/admin"
+                  className="rounded-md bg-background px-3 py-2 text-sm font-medium underline underline-offset-4"
+                >
+                  Panel admina
+                </Link>
+              )}
               <Link
                 href="/profil"
                 className="min-h-11 inline-flex items-center text-sm underline underline-offset-4"
@@ -1678,11 +1672,14 @@ function ListLayout({
                     </span>
                   ) : null}
                 </span>
-                <p className="mt-1 text-sm text-foreground/85">{b.description}</p>
+                <p className="mt-1 text-sm text-foreground/85">
+                  {b.description}
+                </p>
               </button>
-              {session && canModerate && selectedId === b.id ? (
+              {session && selectedId === b.id ? (
                 <BarrierActions
                   barrier={b}
+                  canModerate={canModerate}
                   onVerify={onVerify}
                   actionBusyId={actionBusyId}
                   onPhotoConfirm={onPhotoConfirm}
@@ -1695,18 +1692,6 @@ function ListLayout({
                   voiceBusy={voiceBusyId === b.id}
                 />
               ) : null}
-              {session && !canModerate && selectedId === b.id ? (
-                <p className="mt-2 text-sm text-foreground/85" role="status">
-                  Weryfikacja wymaga profilu wolontariusza (
-                  <Link
-                    href="/profil"
-                    className="font-medium underline underline-offset-4"
-                  >
-                    zmień w profilu
-                  </Link>
-                  ).
-                </p>
-              ) : null}
             </li>
           ))}
         </ul>
@@ -1717,6 +1702,7 @@ function ListLayout({
 
 function BarrierActions({
   barrier,
+  canModerate,
   onVerify,
   actionBusyId,
   onPhotoConfirm,
@@ -1727,6 +1713,7 @@ function BarrierActions({
   voiceBusy,
 }: {
   barrier: BarrierNearby;
+  canModerate: boolean;
   onVerify: (id: string, action: VerificationAction) => void;
   actionBusyId: string | null;
   onPhotoConfirm: (id: string, file: File | null | undefined) => void;
@@ -1736,64 +1723,82 @@ function BarrierActions({
   onVoiceNote: () => void;
   voiceBusy: boolean;
 }) {
+  const votes = barrier.removal_votes ?? 0;
+  const threshold = barrier.resolution_vote_threshold ?? 3;
   return (
     <div className="mt-3 flex flex-col gap-3" aria-label="Moderacja bariery">
+      <p className="text-sm text-muted-foreground" role="status">
+        Głosy „Nie ma już”: {votes} / {threshold}
+      </p>
       <div className="flex flex-wrap gap-2">
         {(
           [
-            ["CONFIRM", "Potwierdź", barrier.status_code === "CONFIRMED"],
-            ["DENY", "Odrzuć", barrier.status_code === "DISPUTED"],
-            ["RESOLVED", "Usunięta", barrier.status_code === "RESOLVED"],
+            ["CONFIRM", "Potwierdź, że jest"],
+            ["DENY", "Nie ma już"],
           ] as const
-        ).map(([action, label, done]) => (
+        ).map(([action, label]) => (
           <Button
             key={action}
-            className="min-h-11"
             type="button"
             size="sm"
+            className="min-h-11"
             variant={action === "DENY" ? "outline" : "default"}
-            disabled={done || actionBusyId === `${barrier.id}:${action}`}
+            disabled={
+              actionBusyId !== null || barrier.status_code === "RESOLVED"
+            }
             onClick={() => onVerify(barrier.id, action)}
           >
-            {actionBusyId === `${barrier.id}:${action}`
-              ? "…"
-              : done
-                ? `${label} ✓`
-                : label}
+            {actionBusyId === `${barrier.id}:${action}` ? "Zapisuję…" : label}
           </Button>
         ))}
+        {canModerate && barrier.status_code !== "RESOLVED" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            disabled={actionBusyId !== null || votes < threshold}
+            onClick={() => onVerify(barrier.id, "RESOLVED")}
+          >
+            Oznacz jako rozwiązaną
+          </Button>
+        )}
       </div>
-      <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-        Potwierdź ze zdjęciem
-        <input
-          type="file"
-          accept="image/*"
-          disabled={photoBusyId === barrier.id}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            void onPhotoConfirm(barrier.id, file);
-          }}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
-        Notatka
-        <input
-          className="bb-field"
-          value={voiceText}
-          onChange={(e) => setVoiceText(e.target.value)}
-        />
-      </label>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        className="min-h-11"
-        disabled={voiceBusy}
-        onClick={onVoiceNote}
-      >
-        {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
-      </Button>
+      {canModerate && barrier.status_code !== "RESOLVED" && (
+        <>
+          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+            Potwierdź ze zdjęciem
+            <input
+              type="file"
+              accept="image/*"
+              disabled={photoBusyId === barrier.id}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                void onPhotoConfirm(barrier.id, file);
+              }}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+            Notatka
+            <input
+              className="bb-field"
+              value={voiceText}
+              onChange={(e) => setVoiceText(e.target.value)}
+            />
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="min-h-11"
+            disabled={voiceBusy}
+            onClick={onVoiceNote}
+          >
+            {voiceBusy ? "Zapisywanie…" : "Dodaj notatkę"}
+          </Button>
+        </>
+      )}
     </div>
   );
 }

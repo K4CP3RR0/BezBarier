@@ -48,7 +48,13 @@ function ProfilInner() {
   useEffect(() => {
     Promise.all([getRoles(), getMyRoles()])
       .then(([roles, my]) => {
-        setAllRoles(roles);
+        setAllRoles(
+          roles.filter(
+            (role) =>
+              role.code !== "VOLUNTEER" ||
+              my.some((item) => item.code === role.code),
+          ),
+        );
         setMine(my);
         const primary = my.find((r) => r.isPrimary);
         setSelected(primary?.code ?? "");
@@ -100,6 +106,14 @@ function ProfilInner() {
         </Button>
       </div>
 
+      {mine.some((role) => role.code === "ADMIN") && (
+        <Link
+          href="/admin"
+          className="mt-4 self-start underline underline-offset-4"
+        >
+          Panel administracyjny
+        </Link>
+      )}
       <h1 className="mt-10 font-heading text-3xl font-semibold tracking-tight">
         Profil
       </h1>
@@ -137,7 +151,11 @@ function ProfilInner() {
           </p>
         ) : null}
         {info ? (
-          <p className="text-sm text-foreground/85" role="status" aria-live="polite">
+          <p
+            className="text-sm text-foreground/85"
+            role="status"
+            aria-live="polite"
+          >
             {info}
           </p>
         ) : null}

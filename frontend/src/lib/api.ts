@@ -32,6 +32,8 @@ export type BarrierNearby = {
   category_name: string;
   status_code: string;
   status_name: string;
+  removal_votes?: number;
+  resolution_vote_threshold?: number;
   lat: number;
   lng: number;
 };
