@@ -23,8 +23,26 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "BezBarier",
+    startupImage: [
+      {
+        url: "/icons/apple-splash-1290x2796.png",
+        media:
+          "(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)",
+      },
+      {
+        url: "/icons/apple-splash-1290x2796.png",
+        media:
+          "(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)",
+      },
+      {
+        url: "/icons/apple-splash-1290x2796.png",
+      },
+    ],
+  },
+  formatDetection: {
+    telephone: false,
   },
   icons: {
     icon: [
@@ -35,12 +53,17 @@ export const metadata: Metadata = {
       { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
     ],
   },
+  other: {
+    "mobile-web-app-capable": "yes",
+  },
 };
 
 export const viewport: Viewport = {
   themeColor: "#1f241c",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
+  // Keep pinch-zoom available for WCAG; do not lock maximumScale.
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

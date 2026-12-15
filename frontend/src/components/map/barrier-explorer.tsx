@@ -616,7 +616,7 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
       : `${barriers.length} barier w okolicy`;
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden bg-muted">
+    <div className="bb-map-shell relative h-dvh w-full overflow-hidden bg-muted">
       <a
         href="#map-sheet"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
