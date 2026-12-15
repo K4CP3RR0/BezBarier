@@ -1,14 +1,17 @@
 {
+  "id": "/",
   "name": "BezBarier",
   "short_name": "BezBarier",
-  "description": "Nawigacja piesza i zgłaszanie barier miejskich.",
-  "start_url": "/",
+  "description": "Nawigacja piesza i zgłaszanie barier miejskich dla osób z niepełnosprawnościami ruchowymi.",
+  "start_url": "/mapa",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#ffffff",
+  "background_color": "#1f241c",
   "theme_color": "#1f241c",
   "lang": "pl",
+  "dir": "ltr",
+  "categories": ["navigation", "maps", "lifestyle"],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -23,7 +26,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

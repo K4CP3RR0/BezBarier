@@ -134,6 +134,20 @@
   }
 }
 
+/* Standalone PWA + map: block browser pull-to-refresh fighting Leaflet gestures */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+}
+
+.bb-map-shell {
+  overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
+}
+
+
 @layer utilities {
   @keyframes landing-fade-up {
     from {
