@@ -57,9 +57,9 @@
 
 ### Kolejne (zespół)
 
-- [ ] PWA: manifest, ikony, service worker / install prompt — **mobilka first**
-- [ ] WCAG pass na kluczowych ekranach (`/logowanie`, `/mapa`, lista barier, `/profil`, onboarding)
-- [ ] Nominatim / szukanie miejsc na prod (`place-search` + `PLACE_SEARCH_IN_DOCKER=true` na froncie)
+- [x] PWA: manifest, ikony, service worker / install prompt — **mobilka first** (headers no-cache SW, offline banner, update → Odśwież)
+- [x] WCAG pass na kluczowych ekranach (`/logowanie`, `/mapa`, lista barier, `/profil`, onboarding)
+- [x] Nominatim / szukanie miejsc na prod (`place-search` + `PLACE_SEARCH_IN_DOCKER=true` na froncie)
 - [ ] Trasa vs bariery (ostrzeżenie / omijanie — nie sam surowy OSRM)
 - [ ] Role / moderacja barier pod demo
 - [ ] UX mapy na mobile (stany ładowania, błędy, gesty)
@@ -102,10 +102,13 @@ RESEND_FROM=BezBarier <onboarding@resend.dev>
 
 Lokalnie bez klucza Resend maile auth idą do logów Nest. Na prod: własny `noreply@…`.
 
-Frontend (`frontend/.env.local`):
+Frontend (`frontend/.env.local` — wzór: `frontend/.env.example`):
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:4000
+# Prod / front w Dockerze:
+# WALKING_ROUTER_IN_DOCKER=true
+# PLACE_SEARCH_IN_DOCKER=true
 ```
 
 ## Prod (`/opt/bezbarier` na serwerze)
