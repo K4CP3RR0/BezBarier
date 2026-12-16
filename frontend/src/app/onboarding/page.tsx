@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { getMyRoles, getRoles, setPrimaryRole, type AppRole } from "@/lib/api";
 import { getReturnPath } from "@/lib/return-path";
 import { RequireAuth } from "@/require-auth";
+import { SkipLink } from "@/components/skip-link";
+
 
 export default function OnboardingPage() {
   return (
@@ -79,12 +81,7 @@ function ProfileSelection({ next }: { next: string }) {
 
   return (
     <main className="mx-auto w-full max-w-2xl px-6 py-12 sm:py-20">
-      <a
-        href="#onboarding-form"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:underline"
-      >
-        Przejdź do wyboru profilu
-      </a>
+      <SkipLink href="#onboarding-form">Przejdź do wyboru profilu</SkipLink>
       <Link href="/" className="font-heading text-lg font-semibold">
         BezBarier — strona główna
       </Link>
@@ -103,7 +100,7 @@ function ProfileSelection({ next }: { next: string }) {
       {roles === null &&
         (error ? (
           <Button
-            className="mt-4"
+            className="mt-4 min-h-11"
             variant="outline"
             onClick={() => {
               setError("");

@@ -6,12 +6,14 @@
   "start_url": "/mapa",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "browser"],
   "orientation": "portrait-primary",
   "background_color": "#1f241c",
   "theme_color": "#1f241c",
   "lang": "pl",
   "dir": "ltr",
   "categories": ["navigation", "maps", "lifestyle"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/icons/icon-192.png",

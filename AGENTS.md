@@ -57,12 +57,25 @@
 
 ### Kolejne (zespół)
 
-- [ ] PWA: manifest, ikony, service worker / install prompt — **mobilka first**
-- [ ] WCAG pass na kluczowych ekranach (`/logowanie`, `/mapa`, lista barier, `/profil`, onboarding)
+- [x] PWA: manifest, ikony, service worker / install prompt — **mobilka first** (headers no-cache SW, offline banner, update → Odśwież)
+- [x] WCAG pass na kluczowych ekranach (`/logowanie`, `/mapa`, lista barier, `/profil`, onboarding)
 - [ ] Nominatim / szukanie miejsc na prod (`place-search` + `PLACE_SEARCH_IN_DOCKER=true` na froncie)
 - [ ] Trasa vs bariery (ostrzeżenie / omijanie — nie sam surowy OSRM)
 - [ ] Role / moderacja barier pod demo
 - [ ] UX mapy na mobile (stany ładowania, błędy, gesty)
+
+#### QA PWA (ręcznie)
+
+1. **Android Chrome** (`pnpm build && pnpm start` albo prod): Zainstaluj → standalone na `/mapa`.
+2. Offline: shell + kafelki / lista; `/_next` nie z cache SW.
+3. Nowy SW (vN+1): banner „Odśwież” → jeden controller, stare `bezbarier-*-v*` usunięte.
+4. **iOS Safari:** Udostępnij → Dodaj do ekranu początkowego.
+
+#### QA WCAG
+
+- Tab → skip link → formularz / panel mapy
+- Błędy: `role="alert"`; tablist mapy: strzałki
+- Touch ≥ 44px (`min-h-11`); pinch-zoom nie zablokowany
 
 ### Później
 

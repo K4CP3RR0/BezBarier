@@ -39,6 +39,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { SkipLink } from "@/components/skip-link";
 
 type SheetTab = "route" | "list" | "report";
 type SheetMode = SheetTab | "detail";
@@ -617,18 +618,12 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
 
   return (
     <div className="bb-map-shell relative h-dvh w-full overflow-hidden bg-muted">
-      <a
-        href="#map-sheet"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
-      >
+      <SkipLink href="#map-sheet" className="focus:left-3 focus:top-3">
         Przejdź do panelu mapy
-      </a>
-      <a
-        href="#map-search"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-14 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
-      >
+      </SkipLink>
+      <SkipLink href="#map-search" className="focus:left-3 focus:top-14">
         Przejdź do wyszukiwania
-      </a>
+      </SkipLink>
 
       <div
         className="absolute inset-0 z-0"
@@ -966,6 +961,30 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
               className="flex gap-1 border-b border-border px-2 pb-2"
               role="tablist"
               aria-label="Sekcje panelu mapy"
+              onKeyDown={(e) => {
+                const order = ["route", "list", "report"] as const;
+                const current =
+                  sheet === "detail"
+                    ? "list"
+                    : sheet === "route" || sheet === "list" || sheet === "report"
+                      ? sheet
+                      : "list";
+                const i = order.indexOf(current);
+                if (i < 0) return;
+                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                  e.preventDefault();
+                  openTab(order[(i + 1) % order.length]);
+                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  openTab(order[(i - 1 + order.length) % order.length]);
+                } else if (e.key === "Home") {
+                  e.preventDefault();
+                  openTab("route");
+                } else if (e.key === "End") {
+                  e.preventDefault();
+                  openTab("report");
+                }
+              }}
             >
               {(
                 [
@@ -982,6 +1001,11 @@ function MapaContent({ listOnly }: { listOnly: boolean }) {
                   aria-controls={panelId}
                   aria-selected={
                     sheet === id || (sheet === "detail" && id === "list")
+                  }
+                  tabIndex={
+                    sheet === id || (sheet === "detail" && id === "list")
+                      ? 0
+                      : -1
                   }
                   className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring ${
                     sheet === id || (sheet === "detail" && id === "list")

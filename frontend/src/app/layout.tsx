@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { DM_Sans, Syne } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
+import { OfflineBanner } from "@/components/offline-banner";
 import { PwaInstallPrompt } from "@/components/pwa-install-prompt";
 import { PwaRegister } from "@/components/pwa-register";
+
 
 const dmSans = DM_Sans({
   subsets: ["latin", "latin-ext"],
@@ -74,6 +76,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col font-sans">
         {children}
+        <OfflineBanner />
         <PwaRegister />
         <PwaInstallPrompt />
       </body>

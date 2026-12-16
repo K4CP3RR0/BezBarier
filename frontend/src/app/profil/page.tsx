@@ -14,6 +14,8 @@ import {
   type AppRole,
   type MyRole,
 } from "@/lib/api";
+import { SkipLink } from "@/components/skip-link";
+
 
 export default function ProfilPage() {
   return (
@@ -82,12 +84,7 @@ function ProfilInner() {
 
   return (
     <main className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 py-16">
-      <a
-        href="#profil-form"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-foreground focus:underline"
-      >
-        Przejdź do formularza profilu
-      </a>
+      <SkipLink href="#profil-form">Przejdź do formularza profilu</SkipLink>
       <div className="flex items-center justify-between gap-4">
         <Link href="/mapa" className="font-heading text-lg font-semibold">
           BezBarier — mapa

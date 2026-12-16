@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { getMyRoles } from "@/lib/api";
 import { getReturnPath } from "@/lib/return-path";
+import { SkipLink } from "@/components/skip-link";
+
 
 function LogowanieContent() {
   const search = useSearchParams();
@@ -79,12 +81,7 @@ function LogowanieContent() {
 
   return (
     <main className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 py-16">
-      <a
-        href="#logowanie-form"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:underline"
-      >
-        Przejdź do formularza
-      </a>
+      <SkipLink href="#logowanie-form">Przejdź do formularza</SkipLink>
       <Link
         href="/"
         className="font-heading text-lg font-semibold text-foreground"

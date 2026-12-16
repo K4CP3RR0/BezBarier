@@ -1,8 +1,9 @@
 /* BezBarier PWA — shell + map tiles + barrier reads.
- * Never cache Next runtime (/_next), RSC, same-origin /api, or auth. */
-const SHELL_CACHE = "bezbarier-shell-v4";
-const TILE_CACHE = "bezbarier-tiles-v4";
-const API_CACHE = "bezbarier-api-v4";
+ * Never cache Next runtime (/_next), RSC, same-origin /api, or auth.
+ * Bump *-vN on every SW behavior change so activate drops old caches. */
+const SHELL_CACHE = "bezbarier-shell-v5";
+const TILE_CACHE = "bezbarier-tiles-v5";
+const API_CACHE = "bezbarier-api-v5";
 
 /** Static shell only — do not precache /mapa (auth redirects break addAll). */
 const SHELL = [
@@ -36,7 +37,9 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => !keep.has(key)).map((key) => caches.delete(key))),
+        Promise.all(
+          keys.filter((key) => !keep.has(key)).map((key) => caches.delete(key)),
+        ),
       )
       .then(() => self.clients.claim()),
   );
@@ -104,7 +107,10 @@ function isMapTile(url) {
 /** Nearby barriers + categories only — never auth/session/mutations. */
 function isBarrierReadApi(url) {
   if (url.pathname.includes("/api/auth")) return false;
-  return url.pathname === "/barriers" || url.pathname === "/meta/categories";
+  return (
+    url.pathname === "/barriers" ||
+    url.pathname === "/meta/categories"
+  );
 }
 
 async function cacheFirstShell(request) {
@@ -124,7 +130,8 @@ async function networkFirstNavigate(request) {
     if (response.ok) {
       const cache = await caches.open(SHELL_CACHE);
       const path = new URL(request.url).pathname;
-      if (path === "/" || path === "/mapa") {
+      // Shell + last map shell for offline reopen (HTML only — never /_next).
+      if (path === "/" || path === "/mapa" || path === "/bariery") {
         void cache.put(path, response.clone());
       }
     }
@@ -133,6 +140,7 @@ async function networkFirstNavigate(request) {
     return (
       (await caches.match(request)) ||
       (await caches.match("/mapa")) ||
+      (await caches.match("/bariery")) ||
       (await caches.match("/")) ||
       (await caches.match("/offline.html")) ||
       new Response("Offline", { status: 503, statusText: "Offline" })
@@ -143,13 +151,13 @@ async function networkFirstNavigate(request) {
 async function cacheFirstTiles(request) {
   const cache = await caches.open(TILE_CACHE);
   const cached = await cache.match(request);
-  if (cached) return cached;
 
   try {
     const response = await fetch(request);
-    // Opaque (no-CORS img) or CORS ok — both usable for Leaflet tiles.
     if (response.ok || response.type === "opaque") {
-      void cache.put(request, response.clone()).then(() => trimCache(cache, TILE_MAX_ENTRIES));
+      void cache
+        .put(request, response.clone())
+        .then(() => trimCache(cache, TILE_MAX_ENTRIES));
     }
     return response;
   } catch (error) {
@@ -178,7 +186,6 @@ async function networkFirstApi(request) {
     return response;
   } catch {
     const cached = await cache.match(request);
-    if (cached && !isExpired(cached, API_MAX_AGE_MS)) return cached;
     if (cached) return cached;
     return new Response("[]", {
       status: 200,
@@ -188,14 +195,6 @@ async function networkFirstApi(request) {
       },
     });
   }
-}
-
-function isExpired(response, maxAgeMs) {
-  const stamped = response.headers.get("sw-cached-at");
-  if (!stamped) return false;
-  const at = Number(stamped);
-  if (!Number.isFinite(at)) return false;
-  return Date.now() - at > maxAgeMs;
 }
 
 async function trimCache(cache, maxEntries) {
